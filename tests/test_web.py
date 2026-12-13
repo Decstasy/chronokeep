@@ -107,6 +107,41 @@ def test_full_admin_flow(client):
     assert r.status_code == 302 and r.headers["location"] == "/login"
 
 
+def test_regenerate_key_is_reversible(client):
+    import re
+
+    client.post(
+        "/setup",
+        data={"username": "admin", "password": "sup3rsecret!", "password2": "sup3rsecret!"},
+        follow_redirects=False,
+    )
+    base = {
+        "name": "Acme", "enabled": "on", "ssh_host": "h.test", "ssh_port": "22",
+        "ssh_user": "backup", "auth_method": "key", "include_paths": "/etc",
+        "retention": "5", "schedule_cron": "0 2 * * *",
+    }
+    r = client.post("/sources", data=base, follow_redirects=False)
+    sid = int(re.search(r"/sources/(\d+)", r.headers["location"]).group(1))
+
+    def current_key(text):
+        return re.search(r"ssh-ed25519 \S+", text).group(0)
+
+    k1 = current_key(client.get(f"/sources/{sid}").text)
+
+    # regenerate (as on the edit form)
+    client.post(f"/sources/{sid}", data={**base, "regenerate_key": "on"}, follow_redirects=False)
+    page2 = client.get(f"/sources/{sid}").text
+    k2 = current_key(page2)
+    assert k2 != k1  # a new key is in effect
+    assert "Restore previous key" in page2  # undo is offered
+
+    # undo the mis-click
+    r = client.post(f"/sources/{sid}/key/restore", follow_redirects=False)
+    assert r.status_code == 302
+    k3 = current_key(client.get(f"/sources/{sid}").text)
+    assert k3 == k1  # back to the original key
+
+
 def test_login_with_bad_credentials(client):
     client.post(
         "/setup",

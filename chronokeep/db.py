@@ -1,11 +1,16 @@
-"""SQLAlchemy engine / session wiring (SQLite, swappable for Postgres)."""
+"""SQLAlchemy engine / session wiring (SQLite, swappable for Postgres).
+
+Schema is owned by Alembic (``chronokeep/migrations``). :func:`init_db` applies
+migrations at startup; the app never calls ``create_all``.
+"""
 
 from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from pathlib import Path
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, inspect
 from sqlalchemy.orm import Session, sessionmaker
 
 from .config import get_settings
@@ -53,22 +58,48 @@ def get_db() -> Iterator[Session]:
         db.close()
 
 
+_MIGRATIONS_DIR = Path(__file__).parent / "migrations"
+
+# Columns added to `sources` across the pre-Alembic life of the app. Used only
+# to bridge a database that predates migrations up to the initial revision.
+_LEGACY_SOURCE_COLUMNS = {
+    "secret_enc": "TEXT",
+    "ssh_public_key": "TEXT",
+    "prev_secret_enc": "TEXT",
+    "prev_ssh_public_key": "TEXT",
+}
+
+
+def _alembic_config():
+    from alembic.config import Config
+
+    cfg = Config()
+    cfg.set_main_option("script_location", str(_MIGRATIONS_DIR))
+    cfg.set_main_option("sqlalchemy.url", get_settings().database_url)
+    return cfg
+
+
 def init_db() -> None:
-    from . import models  # noqa: F401  (register mappers)
+    """Bring the database schema up to date (idempotent)."""
+    from alembic import command
 
-    models.Base.metadata.create_all(engine)
-    _ensure_columns()
+    from . import models  # noqa: F401  (register mappers / import side effects)
+
+    tables = set(inspect(engine).get_table_names())
+    cfg = _alembic_config()
+
+    if "alembic_version" not in tables and "sources" in tables:
+        # Database predates Alembic: additively patch it to the initial-revision
+        # schema, then stamp it so future migrations apply normally.
+        _bridge_legacy_columns()
+        command.stamp(cfg, "head")
+    else:
+        command.upgrade(cfg, "head")
 
 
-def _ensure_columns() -> None:
-    """Tiny forward-only migration: add columns introduced after a DB existed.
-
-    SQLite can't ALTER away columns, and we have no migration framework yet, so
-    we additively patch the ``sources`` table rather than require a fresh DB.
-    """
-    wanted = {"secret_enc": "TEXT", "ssh_public_key": "TEXT"}
+def _bridge_legacy_columns() -> None:
     with engine.begin() as conn:
         existing = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(sources)")}
-        for col, col_type in wanted.items():
+        for col, col_type in _LEGACY_SOURCE_COLUMNS.items():
             if col not in existing:
                 conn.exec_driver_sql(f"ALTER TABLE sources ADD COLUMN {col} {col_type}")

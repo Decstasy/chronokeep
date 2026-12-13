@@ -79,8 +79,10 @@ stays unit-testable without a filesystem.
 ```
 chronokeep/
 ├── config.py            # env-driven settings (CHRONOKEEP_* via pydantic)
-├── db.py                # SQLAlchemy engine/session; SQLite pragmas
+├── db.py                # SQLAlchemy engine/session; applies Alembic at startup
 ├── models.py            # Source, BackupRun, User, Setting
+├── migrations/          # Alembic env + versioned schema migrations
+├── crypto.py            # Fernet encrypt/decrypt for secrets at rest
 ├── scheduler.py         # APScheduler: one cron job per enabled source
 ├── cli.py               # `chronokeep` CLI (serve, backup, genkey, …)
 ├── engine/
@@ -205,6 +207,25 @@ in `templates/macros.html`.
 | Add a secret backend | `secrets/resolver.py` |
 | Change rotation behaviour | `engine/rotation.py` (keep `plan_rotation` pure) + extend `test_rotation.py` |
 | Add a CLI command | `cli.py` |
+| Change the DB schema | edit `models.py`, then generate a migration (below) |
+
+### Database migrations
+
+Schema is owned by **Alembic** (`chronokeep/migrations/`). The app applies
+migrations at startup (`init_db` → `alembic upgrade head`), and a database that
+predates Alembic is bridged and stamped automatically — nobody has to wipe a DB.
+
+To change the schema: edit the models, then autogenerate and review a migration:
+
+```bash
+make migrate                       # apply what's pending
+make revision m="add source tags"  # generate from model changes, THEN read it
+```
+
+Always open the generated file and check it before committing — autogenerate is
+a good first draft, not gospel (it can miss renames, data moves, server
+defaults). Migrations ship inside the package, so they're available in the
+container too. Use a stable `NNNN_description.py` filename.
 
 ---
 

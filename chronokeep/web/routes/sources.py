@@ -26,14 +26,22 @@ def _lines(text: str) -> list[str]:
     return [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
 
 
+def _generate_key(source: Source) -> None:
+    private_pem, public_line = ssh.generate_keypair(comment=source.slug or "chronokeep")
+    source.ssh_public_key = public_line
+    source.secret_enc = crypto.encrypt(private_pem)
+
+
 def _apply_auth(source: Source, auth: AuthMethod, form: dict) -> None:
     """Set up the (encrypted) secret material for the chosen auth method."""
     if auth == AuthMethod.key:
-        # Generate a dedicated keypair on first use or on explicit regenerate.
-        if form.get("regenerate_key") == "on" or not source.ssh_public_key:
-            private_pem, public_line = ssh.generate_keypair(comment=source.slug or "chronokeep")
-            source.ssh_public_key = public_line
-            source.secret_enc = crypto.encrypt(private_pem)
+        if not source.ssh_public_key:
+            _generate_key(source)  # first time
+        elif form.get("regenerate_key") == "on":
+            # Keep the outgoing keypair as a restorable "previous" (undo).
+            source.prev_secret_enc = source.secret_enc
+            source.prev_ssh_public_key = source.ssh_public_key
+            _generate_key(source)
     elif auth == AuthMethod.password:
         had_key = source.ssh_public_key is not None
         source.ssh_public_key = None
@@ -143,6 +151,23 @@ def delete_source(source_id: int, user=Depends(require_admin), db: Session = Dep
 def run_source(source_id: int, user=Depends(require_user), db: Session = Depends(get_db)):
     if db.get(Source, source_id):
         scheduler.run_now(source_id)
+    return RedirectResponse(f"/sources/{source_id}", status_code=302)
+
+
+@router.post("/sources/{source_id:int}/key/restore")
+def restore_key(source_id: int, user=Depends(require_admin), db: Session = Depends(get_db)):
+    """Swap the current and previous keypair — undoes a mis-clicked regenerate.
+
+    It's a swap (not a one-way restore), so clicking again redoes it.
+    """
+    source = db.get(Source, source_id)
+    if source and source.prev_ssh_public_key:
+        source.secret_enc, source.prev_secret_enc = source.prev_secret_enc, source.secret_enc
+        source.ssh_public_key, source.prev_ssh_public_key = (
+            source.prev_ssh_public_key,
+            source.ssh_public_key,
+        )
+        db.commit()
     return RedirectResponse(f"/sources/{source_id}", status_code=302)
 
 

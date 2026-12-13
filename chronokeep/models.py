@@ -72,6 +72,10 @@ class Source(Base):
     secret_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
     # This host's SSH public key — safe to display; what the operator installs.
     ssh_public_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # One-level undo for key regeneration: the outgoing keypair is kept here so
+    # a mis-clicked "regenerate" can be restored.
+    prev_secret_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    prev_ssh_public_key: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Reserved for a future Vault reference (left for later).
     secret_ref: Mapped[str | None] = mapped_column(String(512), nullable=True)
 

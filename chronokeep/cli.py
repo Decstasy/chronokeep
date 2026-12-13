@@ -28,6 +28,16 @@ def init():
 
 
 @app.command()
+def migrate():
+    """Apply database migrations (upgrade to the latest schema)."""
+    from .db import init_db
+
+    get_settings().ensure_dirs()
+    init_db()
+    typer.echo("Schema up to date.")
+
+
+@app.command()
 def genkey():
     """Generate a throwaway ed25519 keypair and print it (for manual setups).
 

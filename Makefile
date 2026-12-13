@@ -15,6 +15,12 @@ test:  ## Run the test suite
 lint:  ## Lint with ruff
 	uv run ruff check .
 
+migrate:  ## Apply DB migrations (upgrade to head)
+	uv run chronokeep migrate
+
+revision:  ## Autogenerate a migration from model changes: make revision m="add foo"
+	uv run alembic revision --autogenerate -m "$(m)"
+
 fmt:  ## Auto-fix lint + format
 	uv run ruff check --fix .
 	uv run ruff format .

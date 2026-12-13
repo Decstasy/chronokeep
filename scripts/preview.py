@@ -79,6 +79,8 @@ def source(i, name, user, host, port, enabled, retention, cron):
         secret_ref=None,
         secret_enc="gAAAAABencrypted",
         ssh_public_key="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK9chronokeepExamplePublicKeyValue " + name,
+        prev_ssh_public_key=None,
+        prev_secret_enc=None,
         auth_method=AuthMethod.key,
         bandwidth_limit_kbps=None,
         timeout_seconds=21600,
