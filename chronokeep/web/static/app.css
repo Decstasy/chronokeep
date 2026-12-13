@@ -124,7 +124,8 @@ h2.sect::first-letter { text-transform: uppercase; }
 /* ---------- the retention ribbon (hero element) ------------- */
 .ribbon { display: flex; gap: 3px; align-items: flex-end; }
 .cell {
-  width: 12px; height: 30px; border-radius: 2px;
+  flex: 0 0 12px;  /* explicit basis: width alone collapses to 0 on empty flex items */
+  width: 12px; min-width: 12px; height: 30px; border-radius: 2px;
   background: var(--line);
 }
 .cell.empty { background: transparent; box-shadow: inset 0 0 0 1px var(--line); opacity: 0.55; height: 30px; }
