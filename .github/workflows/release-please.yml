@@ -1,0 +1,18 @@
+name: release-please
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    steps:
+      # Reads release-please-config.json + .release-please-manifest.json.
+      # On pushes to main it maintains a release PR (version bump + CHANGELOG);
+      # merging that PR tags vX.Y.Z and cuts a GitHub Release.
+      - uses: googleapis/release-please-action@v4

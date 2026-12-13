@@ -220,6 +220,18 @@ in `templates/macros.html`.
 
 [Conventional Commits]: https://www.conventionalcommits.org/
 
+### Releases
+
+Releases are automated with [release-please]. As `feat:` / `fix:` commits land
+on `main`, a bot keeps an open **release PR** that bumps the version (in
+`pyproject.toml` and `chronokeep/__init__.py`) and updates `CHANGELOG.md`.
+Merging that PR tags `vX.Y.Z` and publishes a GitHub Release — so the version
+number is a *consequence* of your commit messages, not something you edit by
+hand. Dependency and Action updates arrive as [Dependabot] PRs.
+
+[release-please]: https://github.com/googleapis/release-please
+[Dependabot]: https://docs.github.com/code-security/dependabot
+
 ## Security
 
 Found a vulnerability? Please follow [SECURITY.md](SECURITY.md) — don't open a
