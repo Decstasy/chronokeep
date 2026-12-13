@@ -163,6 +163,22 @@ def run_backup(source_id: int, trigger: RunTrigger = RunTrigger.scheduled) -> in
     return run_id
 
 
+def reconcile_interrupted_runs() -> int:
+    """Flip runs left in 'running' by a crash/restart to failed. Returns count.
+
+    At process start nothing can legitimately be running, so any ``running`` row
+    is orphaned — and would otherwise block new runs via the in-progress guard.
+    (Assumes a single app instance per database.)
+    """
+    with session_scope() as db:
+        stale = db.query(BackupRun).filter(BackupRun.status == RunStatus.running).all()
+        for run in stale:
+            run.status = RunStatus.failed
+            run.finished_at = datetime.now(UTC)
+            run.log = (run.log or "") + "\n[error] interrupted by a process restart"
+        return len(stale)
+
+
 def _parse_stats(stdout: str) -> dict[str, int]:
     out: dict[str, int] = {}
     if m := _NUM_FILES_RE.search(stdout):

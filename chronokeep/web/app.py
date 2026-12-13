@@ -26,9 +26,15 @@ _OPEN_PREFIXES = ("/setup", "/static", "/login", "/healthz")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):  # noqa: ANN001
+    from ..engine import runner
+
     s = get_settings()
     s.ensure_dirs()
     init_db()
+    # Nothing can be mid-run at process start; clear rows a crash/restart left
+    # stuck as "running" so they don't block new runs forever.
+    if n := runner.reconcile_interrupted_runs():
+        logging.getLogger("chronokeep").warning("marked %d interrupted run(s) as failed", n)
     scheduler.start()
     yield
     scheduler.shutdown()

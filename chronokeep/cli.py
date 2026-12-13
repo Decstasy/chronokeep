@@ -9,12 +9,28 @@ from .config import get_settings
 app = typer.Typer(help="Chronokeep — hard-link SSH/rsync backups.", no_args_is_help=True)
 
 
+def _reload_options() -> dict:
+    """In --reload (dev) mode, watch ONLY the source package.
+
+    Otherwise uvicorn watches the whole cwd — which under ``make run`` includes
+    ``./backups``, so a running backup writing thousands of files would trip the
+    reloader and restart the app mid-run (killing its own backup).
+    """
+    from pathlib import Path
+
+    import chronokeep
+
+    pkg_dir = str(Path(chronokeep.__file__).resolve().parent)
+    return {"reload_dirs": [pkg_dir], "reload_excludes": ["*/backups/*", "*/data/*"]}
+
+
 @app.command()
 def serve(host: str = "0.0.0.0", port: int = 8080, reload: bool = False):
     """Run the web admin + scheduler."""
     import uvicorn
 
-    uvicorn.run("chronokeep.web.app:app", host=host, port=port, reload=reload)
+    extra = _reload_options() if reload else {}
+    uvicorn.run("chronokeep.web.app:app", host=host, port=port, reload=reload, **extra)
 
 
 @app.command()
