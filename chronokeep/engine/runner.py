@@ -1,4 +1,5 @@
 """Execute a backup run: build + invoke rsync, parse stats, update the DB."""
+
 from __future__ import annotations
 
 import re
@@ -46,13 +47,15 @@ def build_rsync_command(
 
     argv: list[str] = [
         "rsync",
-        "-a",            # archive: perms, times, symlinks, devices, owners
-        "-R",            # relative: recreate the absolute source tree under target
-        "--delete",      # mirror: drop files gone from the source
+        "-a",  # archive: perms, times, symlinks, devices, owners
+        "-R",  # relative: recreate the absolute source tree under target
+        "--delete",  # mirror: drop files gone from the source
         "--numeric-ids",
         "--stats",
-        "--timeout", str(source.timeout_seconds),
-        "-e", transport,
+        "--timeout",
+        str(source.timeout_seconds),
+        "-e",
+        transport,
     ]
     if source.one_file_system:
         argv.append("--one-file-system")
@@ -85,7 +88,9 @@ def run_backup(source_id: int, trigger: RunTrigger = RunTrigger.scheduled) -> in
         if _is_running(db, source_id):
             raise RuntimeError(f"A run for '{source.name}' is already in progress")
         run = BackupRun(
-            source_id=source_id, trigger=trigger, status=RunStatus.running,
+            source_id=source_id,
+            trigger=trigger,
+            status=RunStatus.running,
             started_at=datetime.now(UTC),
         )
         db.add(run)
@@ -105,9 +110,7 @@ def run_backup(source_id: int, trigger: RunTrigger = RunTrigger.scheduled) -> in
 
         snaps = rotation.list_snapshots(dest_root)
         complete = [n for n in snaps if rotation.is_complete(dest_root / n)]
-        plan = rotation.plan_rotation(
-            snaps, complete, cfg.retention, rotation.new_snapshot_name()
-        )
+        plan = rotation.plan_rotation(snaps, complete, cfg.retention, rotation.new_snapshot_name())
         log_parts.append(
             f"[plan] new={plan.new_name} recycle={plan.recycle_from} "
             f"link_dest={plan.link_dest} prune={list(plan.prune)}"
@@ -126,7 +129,9 @@ def run_backup(source_id: int, trigger: RunTrigger = RunTrigger.scheduled) -> in
 
         env = {"SSHPASS": password} if password else None
         proc = subprocess.run(
-            argv, capture_output=True, text=True,
+            argv,
+            capture_output=True,
+            text=True,
             timeout=cfg.timeout_seconds + 60,
             env=_merged_env(env),
         )
@@ -189,9 +194,7 @@ def _run_hook(hook: str | None, log: list[str], label: str) -> None:
     if not hook:
         return
     log.append(f"[{label}-hook] {hook}")
-    proc = subprocess.run(
-        hook, shell=True, capture_output=True, text=True, timeout=600
-    )
+    proc = subprocess.run(hook, shell=True, capture_output=True, text=True, timeout=600)
     log.append(proc.stdout[-4000:])
     if proc.returncode != 0:
         raise RuntimeError(f"{label}-hook failed ({proc.returncode}): {proc.stderr[-2000:]}")
@@ -210,10 +213,23 @@ def _merged_env(extra: dict | None):
 # --- lightweight detached copy of the fields we need outside the DB session ---
 class _Snap:
     __slots__ = (
-        "id", "name", "dest_subdir", "retention", "timeout_seconds",
-        "pre_hook", "post_hook", "ssh_host", "ssh_port", "ssh_user",
-        "auth_method", "secret_ref", "include_paths", "exclude_patterns",
-        "one_file_system", "bandwidth_limit_kbps", "extra_rsync_args",
+        "id",
+        "name",
+        "dest_subdir",
+        "retention",
+        "timeout_seconds",
+        "pre_hook",
+        "post_hook",
+        "ssh_host",
+        "ssh_port",
+        "ssh_user",
+        "auth_method",
+        "secret_ref",
+        "include_paths",
+        "exclude_patterns",
+        "one_file_system",
+        "bandwidth_limit_kbps",
+        "extra_rsync_args",
     )
 
     @classmethod

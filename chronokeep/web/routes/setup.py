@@ -1,4 +1,5 @@
 """First-run setup: create the bootstrap admin and generate an SSH key."""
+
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Form, Request
@@ -17,7 +18,8 @@ router = APIRouter()
 def setup_page(request: Request, db: Session = Depends(get_db)):
     if any_admin_exists(db):
         return RedirectResponse("/", status_code=302)
-    return templates.TemplateResponse(request, 
+    return templates.TemplateResponse(
+        request,
         "setup.html",
         {
             "request": request,
@@ -30,7 +32,8 @@ def setup_page(request: Request, db: Session = Depends(get_db)):
 @router.post("/setup/genkey", response_class=HTMLResponse)
 def gen_key(request: Request, db: Session = Depends(get_db)):
     pub = ssh.generate_keypair()
-    return templates.TemplateResponse(request, 
+    return templates.TemplateResponse(
+        request,
         "_pubkey.html",
         {
             "request": request,
@@ -51,7 +54,8 @@ def setup_submit(
     if any_admin_exists(db):
         return RedirectResponse("/", status_code=302)
     if password != password2 or len(password) < 10:
-        return templates.TemplateResponse(request, 
+        return templates.TemplateResponse(
+            request,
             "setup.html",
             {
                 "request": request,

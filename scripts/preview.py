@@ -11,6 +11,7 @@ Serving over HTTP (rather than file://) matters so the absolute /static/*
 asset paths resolve; this script symlinks the real static tree into the
 output directory for you.
 """
+
 from __future__ import annotations
 
 import os
@@ -42,24 +43,46 @@ now = datetime(2026, 12, 13, 2, 14)
 
 def run(sid, rid, status, mins_ago, dur, xfer, snap, name, link_dest=None, log=""):
     return NS(
-        id=rid, source_id=sid, source=NS(name=name), status=status,
+        id=rid,
+        source_id=sid,
+        source=NS(name=name),
+        status=status,
         started_at=now - timedelta(minutes=mins_ago),
         finished_at=now - timedelta(minutes=mins_ago) + timedelta(seconds=dur),
-        duration_seconds=float(dur), bytes_transferred=xfer, total_bytes=xfer * 40,
-        num_files=int(xfer / 900), snapshot_name=snap, link_dest_name=link_dest,
+        duration_seconds=float(dur),
+        bytes_transferred=xfer,
+        total_bytes=xfer * 40,
+        num_files=int(xfer / 900),
+        snapshot_name=snap,
+        link_dest_name=link_dest,
         recycled_from=("2026-12-06T020000" if link_dest else None),
-        rsync_exit_code=0 if status != RunStatus.failed else 23, log=log,
+        rsync_exit_code=0 if status != RunStatus.failed else 23,
+        log=log,
     )
 
 
 def source(i, name, user, host, port, enabled, retention, cron):
     return NS(
-        id=i, name=name, slug=name, ssh_user=user, ssh_host=host, ssh_port=port,
-        enabled=enabled, retention=retention, schedule_cron=cron,
-        include_paths=["/etc", "/var/www"], exclude_patterns=[], one_file_system=False,
-        dest_subdir=name, secret_ref=None, auth_method=AuthMethod.key,
-        bandwidth_limit_kbps=None, timeout_seconds=21600, extra_rsync_args=[],
-        pre_hook=None, post_hook=None,
+        id=i,
+        name=name,
+        slug=name,
+        ssh_user=user,
+        ssh_host=host,
+        ssh_port=port,
+        enabled=enabled,
+        retention=retention,
+        schedule_cron=cron,
+        include_paths=["/etc", "/var/www"],
+        exclude_patterns=[],
+        one_file_system=False,
+        dest_subdir=name,
+        secret_ref=None,
+        auth_method=AuthMethod.key,
+        bandwidth_limit_kbps=None,
+        timeout_seconds=21600,
+        extra_rsync_args=[],
+        pre_hook=None,
+        post_hook=None,
     )
 
 
@@ -70,15 +93,44 @@ srcs = [
     source(3, "mail-store", "backup", "mail.acme.internal", 2222, False, 30, "30 1 * * *"),
 ]
 last = {
-    1: run(1, 11, RunStatus.success, 720, 487, 1_240_000_000, "2026-12-13T020000", "acme-web-01", "2026-12-12T020000"),
-    2: run(2, 12, RunStatus.running, 3, 180, 92_000_000, "2026-12-13T020000", "postgres-primary", "2026-12-12T200000"),
+    1: run(
+        1,
+        11,
+        RunStatus.success,
+        720,
+        487,
+        1_240_000_000,
+        "2026-12-13T020000",
+        "acme-web-01",
+        "2026-12-12T020000",
+    ),
+    2: run(
+        2,
+        12,
+        RunStatus.running,
+        3,
+        180,
+        92_000_000,
+        "2026-12-13T020000",
+        "postgres-primary",
+        "2026-12-12T200000",
+    ),
     3: run(3, 13, RunStatus.failed, 1560, 44, 0, None, "mail-store"),
 }
 
 
 def row(s, lr, nxt, snaps, state, label, running):
-    return {"source": s, "last": lr, "next": nxt, "snapshots": snaps, "state": state,
-            "label": label, "running": running, "filled": min(snaps, s.retention), "total": s.retention}
+    return {
+        "source": s,
+        "last": lr,
+        "next": nxt,
+        "snapshots": snaps,
+        "state": state,
+        "label": label,
+        "running": running,
+        "filled": min(snaps, s.retention),
+        "total": s.retention,
+    }
 
 
 rows = [
@@ -86,13 +138,58 @@ rows = [
     row(srcs[1], last[2], now + timedelta(hours=4), 11, "running", "running", True),
     row(srcs[2], last[3], None, 30, "failed", "failed", False),
 ]
-recent = [last[2], last[1],
-          run(1, 10, RunStatus.success, 2160, 501, 980_000_000, "2026-12-12T020000", "acme-web-01", "2026-12-11T020000"),
-          last[3],
-          run(2, 9, RunStatus.partial, 540, 150, 61_000_000, "2026-12-12T200000", "postgres-primary", "2026-12-12T140000")]
-detail_runs = [last[1],
-               run(1, 10, RunStatus.success, 2160, 501, 980_000_000, "2026-12-12T020000", "acme-web-01", "2026-12-11T020000"),
-               run(1, 8, RunStatus.partial, 3600, 455, 1_020_000_000, "2026-12-11T020000", "acme-web-01", "2026-12-10T020000")]
+recent = [
+    last[2],
+    last[1],
+    run(
+        1,
+        10,
+        RunStatus.success,
+        2160,
+        501,
+        980_000_000,
+        "2026-12-12T020000",
+        "acme-web-01",
+        "2026-12-11T020000",
+    ),
+    last[3],
+    run(
+        2,
+        9,
+        RunStatus.partial,
+        540,
+        150,
+        61_000_000,
+        "2026-12-12T200000",
+        "postgres-primary",
+        "2026-12-12T140000",
+    ),
+]
+detail_runs = [
+    last[1],
+    run(
+        1,
+        10,
+        RunStatus.success,
+        2160,
+        501,
+        980_000_000,
+        "2026-12-12T020000",
+        "acme-web-01",
+        "2026-12-11T020000",
+    ),
+    run(
+        1,
+        8,
+        RunStatus.partial,
+        3600,
+        455,
+        1_020_000_000,
+        "2026-12-11T020000",
+        "acme-web-01",
+        "2026-12-10T020000",
+    ),
+]
 snapshots = [f"2026-12-{d:02d}T020000" for d in (13, 12, 11, 10, 9, 8, 7)]
 sample_log = (
     "[plan] new=2026-12-13T020000 recycle=2026-12-06T020000 link_dest=2026-12-12T020000 prune=[]\n"
@@ -113,18 +210,59 @@ pubkey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK9chronokeepExamplePublicKeyValue
 
 pages = {
     "login.html": dict(error=None, user=None),
-    "setup.html": dict(error=None, key_exists=True, user=None, public_key=pubkey,
-                       authorized_line="restrict " + pubkey),
-    "dashboard.html": dict(user=user, rows=rows, recent=recent, active="dashboard",
-                           fleet_sum={"fresh": 1, "run": 1, "warn": 0, "fail": 1}),
-    "source_detail.html": dict(user=user, source=srcs[0], runs=detail_runs, snapshots=snapshots,
-                               next=now + timedelta(hours=14), used=3_900_000_000, dedup=8.9,
-                               state="healthy", label="healthy", last=last[1], filled=7, total=7),
+    "setup.html": dict(
+        error=None,
+        key_exists=True,
+        user=None,
+        public_key=pubkey,
+        authorized_line="restrict " + pubkey,
+    ),
+    "dashboard.html": dict(
+        user=user,
+        rows=rows,
+        recent=recent,
+        active="dashboard",
+        fleet_sum={"fresh": 1, "run": 1, "warn": 0, "fail": 1},
+    ),
+    "source_detail.html": dict(
+        user=user,
+        source=srcs[0],
+        runs=detail_runs,
+        snapshots=snapshots,
+        next=now + timedelta(hours=14),
+        used=3_900_000_000,
+        dedup=8.9,
+        state="healthy",
+        label="healthy",
+        last=last[1],
+        filled=7,
+        total=7,
+    ),
     "source_form.html": dict(user=user, source=None, AuthMethod=AuthMethod),
-    "run_detail.html": dict(user=user, run=run(1, 11, RunStatus.success, 720, 487, 1_240_000_000,
-                            "2026-12-13T020000", "acme-web-01", "2026-12-12T020000", log=sample_log)),
-    "restore.html": dict(user=user, source=srcs[0], snapshots=snapshots, snapshot=snapshots[0],
-                         path="etc", parent="", entries=entries),
+    "run_detail.html": dict(
+        user=user,
+        run=run(
+            1,
+            11,
+            RunStatus.success,
+            720,
+            487,
+            1_240_000_000,
+            "2026-12-13T020000",
+            "acme-web-01",
+            "2026-12-12T020000",
+            log=sample_log,
+        ),
+    ),
+    "restore.html": dict(
+        user=user,
+        source=srcs[0],
+        snapshots=snapshots,
+        snapshot=snapshots[0],
+        path="etc",
+        parent="",
+        entries=entries,
+    ),
 }
 for name, ctx in pages.items():
     (open(os.path.join(OUT, name), "w")).write(env.get_template(name).render(**ctx))

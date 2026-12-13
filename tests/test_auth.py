@@ -1,4 +1,5 @@
 """Password hashing + the unified authenticate() service."""
+
 from __future__ import annotations
 
 from chronokeep.auth import security

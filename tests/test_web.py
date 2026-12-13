@@ -1,4 +1,5 @@
 """End-to-end web flow through the FastAPI app with a real TestClient."""
+
 from __future__ import annotations
 
 import re
@@ -39,14 +40,26 @@ def test_full_admin_flow(client):
     assert r.status_code == 200
     assert "CHRONOKEEP" in r.text  # console wordmark in the top bar
 
-    # 3. create a source
+    # 3. the "new source" form must render — regression guard: the literal
+    # /sources/new route must not be shadowed by /sources/{source_id:int}.
+    r = client.get("/sources/new")
+    assert r.status_code == 200
+    assert "Add source" in r.text
+
+    # 4. create a source
     r = client.post(
         "/sources",
         data={
-            "name": "Acme Web", "enabled": "on", "ssh_host": "web.acme.test",
-            "ssh_port": "22", "ssh_user": "backup", "auth_method": "key",
-            "include_paths": "/etc\n/var/www", "exclude_patterns": "*.tmp",
-            "retention": "5", "schedule_cron": "0 3 * * *",
+            "name": "Acme Web",
+            "enabled": "on",
+            "ssh_host": "web.acme.test",
+            "ssh_port": "22",
+            "ssh_user": "backup",
+            "auth_method": "key",
+            "include_paths": "/etc\n/var/www",
+            "exclude_patterns": "*.tmp",
+            "retention": "5",
+            "schedule_cron": "0 3 * * *",
         },
         follow_redirects=False,
     )
@@ -59,17 +72,24 @@ def test_full_admin_flow(client):
     assert "Acme Web" in r.text
     assert "web.acme.test" in r.text
 
-    # 5. it shows up on the dashboard
+    # 5. edit form renders, and it shows up on the dashboard
+    assert client.get(f"/sources/{sid}/edit").status_code == 200
     assert "Acme Web" in client.get("/").text
 
     # 6. edit changes retention
     r = client.post(
         f"/sources/{sid}",
         data={
-            "name": "Acme Web", "enabled": "on", "ssh_host": "web.acme.test",
-            "ssh_port": "22", "ssh_user": "backup", "auth_method": "key",
-            "include_paths": "/etc", "exclude_patterns": "",
-            "retention": "10", "schedule_cron": "0 3 * * *",
+            "name": "Acme Web",
+            "enabled": "on",
+            "ssh_host": "web.acme.test",
+            "ssh_port": "22",
+            "ssh_user": "backup",
+            "auth_method": "key",
+            "include_paths": "/etc",
+            "exclude_patterns": "",
+            "retention": "10",
+            "schedule_cron": "0 3 * * *",
         },
         follow_redirects=False,
     )
@@ -92,7 +112,8 @@ def test_login_with_bad_credentials(client):
     )
     client.get("/logout")
     r = client.post(
-        "/login", data={"username": "admin", "password": "wrong"},
+        "/login",
+        data={"username": "admin", "password": "wrong"},
         follow_redirects=False,
     )
     assert r.status_code == 401

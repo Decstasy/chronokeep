@@ -1,4 +1,5 @@
 """Dashboard overview, run history, run detail."""
+
 from __future__ import annotations
 
 from datetime import datetime
@@ -70,17 +71,27 @@ def dashboard(request: Request, user=Depends(require_user), db: Session = Depend
     summary = {"fresh": 0, "run": 0, "warn": 0, "fail": 0}
     for s in sources:
         last = db.execute(
-            select(BackupRun).where(BackupRun.source_id == s.id)
-            .order_by(BackupRun.started_at.desc()).limit(1)
+            select(BackupRun)
+            .where(BackupRun.source_id == s.id)
+            .order_by(BackupRun.started_at.desc())
+            .limit(1)
         ).scalar_one_or_none()
         snaps = len(rotation.list_snapshots(get_settings().storage_dir / s.dest_subdir))
         state, label = _health(s, last)
         running = state == "running"
-        rows.append({
-            "source": s, "last": last, "next": scheduler.next_run_time(s.id),
-            "snapshots": snaps, "state": state, "label": label, "running": running,
-            "filled": min(snaps, s.retention), "total": s.retention,
-        })
+        rows.append(
+            {
+                "source": s,
+                "last": last,
+                "next": scheduler.next_run_time(s.id),
+                "snapshots": snaps,
+                "state": state,
+                "label": label,
+                "running": running,
+                "filled": min(snaps, s.retention),
+                "total": s.retention,
+            }
+        )
         if state == "healthy":
             summary["fresh"] += 1
         elif state == "running":
@@ -89,28 +100,38 @@ def dashboard(request: Request, user=Depends(require_user), db: Session = Depend
             summary["warn"] += 1
         elif state == "failed":
             summary["fail"] += 1
-    recent = db.execute(
-        select(BackupRun).order_by(BackupRun.started_at.desc()).limit(12)
-    ).scalars().all()
+    recent = (
+        db.execute(select(BackupRun).order_by(BackupRun.started_at.desc()).limit(12))
+        .scalars()
+        .all()
+    )
     return templates.TemplateResponse(
-        request, "dashboard.html",
-        {"user": user, "rows": rows, "recent": recent, "fleet_sum": summary,
-         "active": "dashboard"},
+        request,
+        "dashboard.html",
+        {"user": user, "rows": rows, "recent": recent, "fleet_sum": summary, "active": "dashboard"},
     )
 
 
-@router.get("/sources/{source_id}", response_class=HTMLResponse)
+@router.get("/sources/{source_id:int}", response_class=HTMLResponse)
 def source_detail(
-    source_id: int, request: Request, user=Depends(require_user),
+    source_id: int,
+    request: Request,
+    user=Depends(require_user),
     db: Session = Depends(get_db),
 ):
     source = db.get(Source, source_id)
     if source is None:
         return HTMLResponse("Not found", status_code=404)
-    runs = db.execute(
-        select(BackupRun).where(BackupRun.source_id == source_id)
-        .order_by(BackupRun.started_at.desc()).limit(50)
-    ).scalars().all()
+    runs = (
+        db.execute(
+            select(BackupRun)
+            .where(BackupRun.source_id == source_id)
+            .order_by(BackupRun.started_at.desc())
+            .limit(50)
+        )
+        .scalars()
+        .all()
+    )
     root = get_settings().storage_dir / source.dest_subdir
     snapshots = rotation.list_snapshots(root)
     last = runs[0] if runs else None
@@ -121,25 +142,37 @@ def source_detail(
         # logical size of one snapshot ÷ real on-disk bytes for the whole chain
         dedup = (last.total_bytes * len(snapshots)) / used if used else None
     return templates.TemplateResponse(
-        request, "source_detail.html",
+        request,
+        "source_detail.html",
         {
-            "user": user, "source": source, "runs": runs, "snapshots": snapshots,
-            "next": scheduler.next_run_time(source_id), "used": used, "dedup": dedup,
-            "state": state, "label": label, "last": last,
-            "filled": min(len(snapshots), source.retention), "total": source.retention,
+            "user": user,
+            "source": source,
+            "runs": runs,
+            "snapshots": snapshots,
+            "next": scheduler.next_run_time(source_id),
+            "used": used,
+            "dedup": dedup,
+            "state": state,
+            "label": label,
+            "last": last,
+            "filled": min(len(snapshots), source.retention),
+            "total": source.retention,
         },
     )
 
 
-@router.get("/runs/{run_id}", response_class=HTMLResponse)
+@router.get("/runs/{run_id:int}", response_class=HTMLResponse)
 def run_detail(
-    run_id: int, request: Request, user=Depends(require_user),
+    run_id: int,
+    request: Request,
+    user=Depends(require_user),
     db: Session = Depends(get_db),
 ):
     run = db.get(BackupRun, run_id)
     if run is None:
         return HTMLResponse("Not found", status_code=404)
     return templates.TemplateResponse(
-        request, "run_detail.html",
+        request,
+        "run_detail.html",
         {"user": user, "run": run},
     )

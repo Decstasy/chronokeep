@@ -1,4 +1,5 @@
 """Restore: browse snapshot contents and push selections back to a host."""
+
 from __future__ import annotations
 
 import subprocess
@@ -42,9 +43,7 @@ def browse(source: Source, snapshot: str, subpath: str = "") -> list[Entry]:
             continue
         st = p.stat()
         rel = str(p.relative_to(base))
-        entries.append(
-            Entry(p.name, rel, p.is_dir(), st.st_size, st.st_nlink)
-        )
+        entries.append(Entry(p.name, rel, p.is_dir(), st.st_size, st.st_nlink))
     return entries
 
 
@@ -68,9 +67,7 @@ def restore_to_host(
 
     use_agent = source.auth_method == AuthMethod.agent
     key_name = None if use_agent else (source.secret_ref or ssh.DEFAULT_KEY_NAME)
-    transport = ssh.ssh_transport_command(
-        port=port, key_name=key_name, use_agent=use_agent
-    )
+    transport = ssh.ssh_transport_command(port=port, key_name=key_name, use_agent=use_agent)
 
     argv = ["rsync", "-a", "--numeric-ids", "-e", transport]
     if dry_run:
@@ -92,6 +89,9 @@ def restore_to_host(
     if password:
         env["SSHPASS"] = password
     return subprocess.run(
-        argv, capture_output=True, text=True, timeout=source.timeout_seconds + 60,
+        argv,
+        capture_output=True,
+        text=True,
+        timeout=source.timeout_seconds + 60,
         env=env,
     )

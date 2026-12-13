@@ -26,6 +26,7 @@ keeping that shared inode (no duplication), while files that changed since the
 oldest snapshot but match ``latest`` get re-linked to ``latest`` by rsync. One
 pass, maximum dedup. See tests/test_rotation.py for the invariants.
 """
+
 from __future__ import annotations
 
 import os
@@ -49,11 +50,7 @@ def list_snapshots(dest_root: Path) -> list[str]:
     """All snapshot dir names under ``dest_root``, newest first."""
     if not dest_root.exists():
         return []
-    names = [
-        p.name
-        for p in dest_root.iterdir()
-        if p.is_dir() and SNAPSHOT_RE.match(p.name)
-    ]
+    names = [p.name for p in dest_root.iterdir() if p.is_dir() and SNAPSHOT_RE.match(p.name)]
     return sorted(names, reverse=True)
 
 
@@ -62,9 +59,7 @@ def is_complete(path: Path) -> bool:
 
 
 def mark_complete(path: Path) -> None:
-    (path / COMPLETE_MARKER).write_text(
-        datetime.now(UTC).isoformat() + "\n"
-    )
+    (path / COMPLETE_MARKER).write_text(datetime.now(UTC).isoformat() + "\n")
 
 
 def latest_complete(dest_root: Path) -> str | None:
@@ -122,7 +117,7 @@ def plan_rotation(
         # is surplus and should be pruned after success.
         survivors = [s for s in existing if s != recycle_from]
         # we're about to add `new_name`, so keep retention-1 survivors; prune the rest
-        prune = survivors[retention - 1:]
+        prune = survivors[retention - 1 :]
 
     return RotationPlan(
         new_name=new_name,

@@ -1,4 +1,5 @@
 """Database models."""
+
 from __future__ import annotations
 
 import enum
@@ -38,9 +39,7 @@ class User(Base):
     display_name: Mapped[str] = mapped_column(String(256), default="")
     # NULL for externally-authenticated (LDAP) users
     password_hash: Mapped[str | None] = mapped_column(String(256), nullable=True)
-    auth_source: Mapped[AuthSource] = mapped_column(
-        Enum(AuthSource), default=AuthSource.local
-    )
+    auth_source: Mapped[AuthSource] = mapped_column(Enum(AuthSource), default=AuthSource.local)
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
@@ -48,8 +47,8 @@ class User(Base):
 
 
 class AuthMethod(str, enum.Enum):
-    key = "key"          # Chronokeep-managed SSH key
-    agent = "agent"      # forwarded ssh-agent
+    key = "key"  # Chronokeep-managed SSH key
+    agent = "agent"  # forwarded ssh-agent
     password = "password"  # sshpass; discouraged, kept for legacy hosts
 
 
@@ -67,9 +66,7 @@ class Source(Base):
     ssh_host: Mapped[str] = mapped_column(String(256))
     ssh_port: Mapped[int] = mapped_column(Integer, default=22)
     ssh_user: Mapped[str] = mapped_column(String(128), default="root")
-    auth_method: Mapped[AuthMethod] = mapped_column(
-        Enum(AuthMethod), default=AuthMethod.key
-    )
+    auth_method: Mapped[AuthMethod] = mapped_column(Enum(AuthMethod), default=AuthMethod.key)
     # vault:// ref or plaintext (for password method); keys live on disk by name
     secret_ref: Mapped[str | None] = mapped_column(String(512), nullable=True)
 
@@ -91,12 +88,12 @@ class Source(Base):
     post_hook: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime, default=utcnow, onupdate=utcnow
-    )
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 
     runs: Mapped[list[BackupRun]] = relationship(
-        back_populates="source", cascade="all, delete-orphan", order_by="BackupRun.started_at.desc()"
+        back_populates="source",
+        cascade="all, delete-orphan",
+        order_by="BackupRun.started_at.desc()",
     )
 
 
@@ -116,14 +113,10 @@ class BackupRun(Base):
     __tablename__ = "backup_runs"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    source_id: Mapped[int] = mapped_column(
-        ForeignKey("sources.id", ondelete="CASCADE"), index=True
-    )
+    source_id: Mapped[int] = mapped_column(ForeignKey("sources.id", ondelete="CASCADE"), index=True)
     source: Mapped[Source] = relationship(back_populates="runs")
 
-    trigger: Mapped[RunTrigger] = mapped_column(
-        Enum(RunTrigger), default=RunTrigger.scheduled
-    )
+    trigger: Mapped[RunTrigger] = mapped_column(Enum(RunTrigger), default=RunTrigger.scheduled)
     status: Mapped[RunStatus] = mapped_column(
         Enum(RunStatus), default=RunStatus.running, index=True
     )

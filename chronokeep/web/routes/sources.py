@@ -1,4 +1,5 @@
 """Source CRUD, connectivity test, and manual run trigger."""
+
 from __future__ import annotations
 
 import re
@@ -41,7 +42,9 @@ def _apply_form(source: Source, form: dict) -> None:
     source.one_file_system = form.get("one_file_system") == "on"
     source.retention = max(1, int(form.get("retention") or 7))
     source.schedule_cron = (form.get("schedule_cron") or "0 2 * * *").strip()
-    source.bandwidth_limit_kbps = int(form["bandwidth_limit_kbps"]) if form.get("bandwidth_limit_kbps") else None
+    source.bandwidth_limit_kbps = (
+        int(form["bandwidth_limit_kbps"]) if form.get("bandwidth_limit_kbps") else None
+    )
     source.timeout_seconds = int(form.get("timeout_seconds") or 21600)
     source.extra_rsync_args = _lines(form.get("extra_rsync_args", ""))
     source.pre_hook = (form.get("pre_hook") or "").strip() or None
@@ -50,7 +53,8 @@ def _apply_form(source: Source, form: dict) -> None:
 
 @router.get("/sources/new", response_class=HTMLResponse)
 def new_source(request: Request, user=Depends(require_admin)):
-    return templates.TemplateResponse(request, 
+    return templates.TemplateResponse(
+        request,
         "source_form.html",
         {"request": request, "user": user, "source": None, "AuthMethod": AuthMethod},
     )
@@ -70,23 +74,28 @@ async def create_source(
     return RedirectResponse(f"/sources/{source.id}", status_code=302)
 
 
-@router.get("/sources/{source_id}/edit", response_class=HTMLResponse)
+@router.get("/sources/{source_id:int}/edit", response_class=HTMLResponse)
 def edit_source(
-    source_id: int, request: Request, user=Depends(require_admin),
+    source_id: int,
+    request: Request,
+    user=Depends(require_admin),
     db: Session = Depends(get_db),
 ):
     source = db.get(Source, source_id)
     if source is None:
         return HTMLResponse("Not found", status_code=404)
-    return templates.TemplateResponse(request, 
+    return templates.TemplateResponse(
+        request,
         "source_form.html",
         {"request": request, "user": user, "source": source, "AuthMethod": AuthMethod},
     )
 
 
-@router.post("/sources/{source_id}")
+@router.post("/sources/{source_id:int}")
 async def update_source(
-    source_id: int, request: Request, user=Depends(require_admin),
+    source_id: int,
+    request: Request,
+    user=Depends(require_admin),
     db: Session = Depends(get_db),
 ):
     source = db.get(Source, source_id)
@@ -98,10 +107,8 @@ async def update_source(
     return RedirectResponse(f"/sources/{source_id}", status_code=302)
 
 
-@router.post("/sources/{source_id}/delete")
-def delete_source(
-    source_id: int, user=Depends(require_admin), db: Session = Depends(get_db)
-):
+@router.post("/sources/{source_id:int}/delete")
+def delete_source(source_id: int, user=Depends(require_admin), db: Session = Depends(get_db)):
     source = db.get(Source, source_id)
     if source:
         scheduler.remove_job(source_id)
@@ -110,18 +117,18 @@ def delete_source(
     return RedirectResponse("/", status_code=302)
 
 
-@router.post("/sources/{source_id}/run")
-def run_source(
-    source_id: int, user=Depends(require_user), db: Session = Depends(get_db)
-):
+@router.post("/sources/{source_id:int}/run")
+def run_source(source_id: int, user=Depends(require_user), db: Session = Depends(get_db)):
     if db.get(Source, source_id):
         scheduler.run_now(source_id)
     return RedirectResponse(f"/sources/{source_id}", status_code=302)
 
 
-@router.post("/sources/{source_id}/test", response_class=HTMLResponse)
+@router.post("/sources/{source_id:int}/test", response_class=HTMLResponse)
 def test_source(
-    source_id: int, request: Request, user=Depends(require_user),
+    source_id: int,
+    request: Request,
+    user=Depends(require_user),
     db: Session = Depends(get_db),
 ):
     source = db.get(Source, source_id)
@@ -132,7 +139,9 @@ def test_source(
     pinned = ssh.pin_host_key(source.ssh_host, source.ssh_port)
     transport = ssh.ssh_transport_command(
         port=source.ssh_port,
-        key_name=None if source.auth_method == AuthMethod.agent else (source.secret_ref or ssh.DEFAULT_KEY_NAME),
+        key_name=None
+        if source.auth_method == AuthMethod.agent
+        else (source.secret_ref or ssh.DEFAULT_KEY_NAME),
         use_agent=source.auth_method == AuthMethod.agent,
     )
     cmd = [*transport.split(), f"{source.ssh_user}@{source.ssh_host}", "echo", "chronokeep-ok"]
@@ -142,7 +151,8 @@ def test_source(
         detail = res.stdout + res.stderr
     except Exception as exc:  # noqa: BLE001
         ok, detail = False, repr(exc)
-    return templates.TemplateResponse(request, 
+    return templates.TemplateResponse(
+        request,
         "_test_result.html",
         {"request": request, "ok": ok, "pinned": pinned, "detail": detail.strip()},
     )

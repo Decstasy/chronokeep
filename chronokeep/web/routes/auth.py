@@ -1,4 +1,5 @@
 """Login / logout."""
+
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Form, Request
@@ -26,7 +27,8 @@ def login_submit(
 ):
     user = authenticate(db, username, password)
     if user is None:
-        return templates.TemplateResponse(request, 
+        return templates.TemplateResponse(
+            request,
             "login.html",
             {"request": request, "error": "Invalid credentials."},
             status_code=401,

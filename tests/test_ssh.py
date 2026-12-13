@@ -1,4 +1,5 @@
 """SSH key generation and transport command construction."""
+
 from __future__ import annotations
 
 from chronokeep.engine import ssh

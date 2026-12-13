@@ -1,4 +1,5 @@
 """Unit tests for the rotation planner and end-to-end hard-link dedup."""
+
 from __future__ import annotations
 
 import os
@@ -24,17 +25,17 @@ def test_first_run_has_no_recycle_or_linkdest():
 def test_under_retention_links_to_latest_complete_no_recycle():
     snaps = ["s3", "s2", "s1"]  # newest first
     plan = rotation.plan_rotation(snaps, snaps, retention=7, new_name="N")
-    assert plan.recycle_from is None          # room to grow
-    assert plan.link_dest == "s3"             # newest complete
+    assert plan.recycle_from is None  # room to grow
+    assert plan.link_dest == "s3"  # newest complete
     assert plan.prune == ()
 
 
 def test_at_retention_recycles_oldest():
     snaps = ["s3", "s2", "s1"]
     plan = rotation.plan_rotation(snaps, snaps, retention=3, new_name="N")
-    assert plan.recycle_from == "s1"          # oldest is recycled
+    assert plan.recycle_from == "s1"  # oldest is recycled
     assert plan.link_dest == "s3"
-    assert plan.prune == ()                   # recycle keeps us at the limit
+    assert plan.prune == ()  # recycle keeps us at the limit
 
 
 def test_over_retention_prunes_surplus():
@@ -51,7 +52,7 @@ def test_linkdest_is_protected_from_recycling():
     complete = ["s1"]
     plan = rotation.plan_rotation(snaps, complete, retention=3, new_name="N")
     assert plan.link_dest == "s1"
-    assert plan.recycle_from == "s2"          # recycle next-oldest instead
+    assert plan.recycle_from == "s2"  # recycle next-oldest instead
 
 
 # --------------------------------------------------------------------------- #
@@ -117,13 +118,13 @@ def test_recycle_and_delete_keeps_mirror_correct(tmp_path):
     # retention=3: make 3 snapshots, then a 4th that recycles the oldest.
     for d in range(1, 5):
         if d == 4:
-            (src / "f0.txt").unlink()               # delete a file at the source
+            (src / "f0.txt").unlink()  # delete a file at the source
             (src / "new.txt").write_text("brand new\n")
         _local_backup(src, dest, f"2026-01-0{d}T000000")
 
     snaps = rotation.list_snapshots(dest)
-    assert len(snaps) == 3                           # retention respected
+    assert len(snaps) == 3  # retention respected
     latest = dest / snaps[0]
-    assert not (latest / "f0.txt").exists()          # --delete propagated
+    assert not (latest / "f0.txt").exists()  # --delete propagated
     assert (latest / "new.txt").exists()
     assert rotation.is_complete(latest)

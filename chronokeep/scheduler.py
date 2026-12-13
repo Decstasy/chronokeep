@@ -1,4 +1,5 @@
 """APScheduler integration — one cron job per enabled source."""
+
 from __future__ import annotations
 
 import logging
@@ -57,8 +58,13 @@ def upsert_job(source: Source) -> None:
         log.error("invalid cron for source %s: %r", source.id, source.schedule_cron)
         return
     sched.add_job(
-        _run_job, trigger=trigger, id=jid, args=[source.id],
-        replace_existing=True, max_instances=1, coalesce=True,
+        _run_job,
+        trigger=trigger,
+        id=jid,
+        args=[source.id],
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
     )
 
 
@@ -84,6 +90,9 @@ def next_run_time(source_id: int):
 def run_now(source_id: int, trigger: RunTrigger = RunTrigger.manual) -> None:
     """Fire a one-off backup immediately on the scheduler's thread pool."""
     get_scheduler().add_job(
-        runner.run_backup, args=[source_id, trigger],
-        id=f"manual:{source_id}", replace_existing=True, max_instances=1,
+        runner.run_backup,
+        args=[source_id, trigger],
+        id=f"manual:{source_id}",
+        replace_existing=True,
+        max_instances=1,
     )

@@ -1,4 +1,5 @@
 """Restore browsing + path-traversal sandboxing."""
+
 from __future__ import annotations
 
 import pytest
@@ -11,11 +12,20 @@ from chronokeep.models import AuthMethod, Source
 
 def _source() -> Source:
     s = Source(
-        name="acme", slug="acme", dest_subdir="acme",
-        ssh_host="h", ssh_port=22, ssh_user="backup",
-        auth_method=AuthMethod.key, secret_ref=None,
-        include_paths=["/etc"], exclude_patterns=[], one_file_system=False,
-        retention=7, schedule_cron="0 2 * * *", timeout_seconds=3600,
+        name="acme",
+        slug="acme",
+        dest_subdir="acme",
+        ssh_host="h",
+        ssh_port=22,
+        ssh_user="backup",
+        auth_method=AuthMethod.key,
+        secret_ref=None,
+        include_paths=["/etc"],
+        exclude_patterns=[],
+        one_file_system=False,
+        retention=7,
+        schedule_cron="0 2 * * *",
+        timeout_seconds=3600,
         extra_rsync_args=[],
     )
     return s

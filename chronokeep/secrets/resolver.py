@@ -8,6 +8,7 @@ A ``secret_ref`` is either a plaintext value (discouraged) or a reference:
 Vault is optional; if a ``vault://`` ref is used without Vault configured we
 raise a clear error rather than silently falling back.
 """
+
 from __future__ import annotations
 
 from functools import lru_cache
@@ -40,7 +41,7 @@ def resolve_secret(ref: str | None) -> str | None:
         return ref  # inline plaintext
 
     s = get_settings()
-    body = ref[len("vault://"):]
+    body = ref[len("vault://") :]
     if "#" not in body:
         raise SecretError(f"Vault ref missing '#field': {ref}")
     path_part, field = body.rsplit("#", 1)

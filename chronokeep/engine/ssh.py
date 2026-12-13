@@ -1,4 +1,5 @@
 """SSH key management and transport command construction."""
+
 from __future__ import annotations
 
 import subprocess
@@ -63,14 +64,16 @@ def authorized_keys_line(pub: str, *, restrict: bool = True) -> str:
     host-specific so we keep the broadly-compatible restricted form here.
     """
     opts = "restrict" if restrict else "no-pty"
-    return f'{opts} {pub}'
+    return f"{opts} {pub}"
 
 
 def scan_host_key(host: str, port: int = 22) -> str:
     """ssh-keyscan a host; returns known_hosts lines (for pinning on add)."""
     out = subprocess.run(
         ["ssh-keyscan", "-p", str(port), "-T", "10", host],
-        capture_output=True, text=True, timeout=30,
+        capture_output=True,
+        text=True,
+        timeout=30,
     )
     return out.stdout
 
@@ -95,17 +98,20 @@ def pin_host_key(host: str, port: int = 22) -> bool:
     return True
 
 
-def ssh_transport_command(
-    *, port: int, key_name: str | None, use_agent: bool
-) -> str:
+def ssh_transport_command(*, port: int, key_name: str | None, use_agent: bool) -> str:
     """Build the string passed to ``rsync -e``."""
     parts = [
         "ssh",
-        "-p", str(port),
-        "-o", "BatchMode=yes",
-        "-o", "StrictHostKeyChecking=accept-new",
-        "-o", f"UserKnownHostsFile={known_hosts_path()}",
-        "-o", "ConnectTimeout=15",
+        "-p",
+        str(port),
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "StrictHostKeyChecking=accept-new",
+        "-o",
+        f"UserKnownHostsFile={known_hosts_path()}",
+        "-o",
+        "ConnectTimeout=15",
     ]
     if key_name and not use_agent:
         parts += ["-i", str(private_key_path(key_name)), "-o", "IdentitiesOnly=yes"]

@@ -1,4 +1,5 @@
 """Restore: browse snapshots and push selections back to a host."""
+
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Form, Query, Request
@@ -15,7 +16,7 @@ from ..deps import require_admin, require_user, templates
 router = APIRouter()
 
 
-@router.get("/sources/{source_id}/restore", response_class=HTMLResponse)
+@router.get("/sources/{source_id:int}/restore", response_class=HTMLResponse)
 def restore_browse(
     source_id: int,
     request: Request,
@@ -32,17 +33,23 @@ def restore_browse(
     snapshot = snapshot or (snapshots[0] if snapshots else None)
     entries = restore_engine.browse(source, snapshot, path) if snapshot else []
     parent = path.rsplit("/", 1)[0] if "/" in path else ""
-    return templates.TemplateResponse(request, 
+    return templates.TemplateResponse(
+        request,
         "restore.html",
         {
-            "request": request, "user": user, "source": source,
-            "snapshots": snapshots, "snapshot": snapshot, "path": path,
-            "parent": parent, "entries": entries,
+            "request": request,
+            "user": user,
+            "source": source,
+            "snapshots": snapshots,
+            "snapshot": snapshot,
+            "path": path,
+            "parent": parent,
+            "entries": entries,
         },
     )
 
 
-@router.post("/sources/{source_id}/restore", response_class=HTMLResponse)
+@router.post("/sources/{source_id:int}/restore", response_class=HTMLResponse)
 def restore_run(
     source_id: int,
     request: Request,
@@ -61,10 +68,18 @@ def restore_run(
     if source is None:
         return HTMLResponse("Not found", status_code=404)
     res = restore_engine.restore_to_host(
-        source, snapshot, subpath, dest_host, dest_user, dest_path,
-        port=port, delete=(delete == "on"), dry_run=(dry_run == "on"),
+        source,
+        snapshot,
+        subpath,
+        dest_host,
+        dest_user,
+        dest_path,
+        port=port,
+        delete=(delete == "on"),
+        dry_run=(dry_run == "on"),
     )
-    return templates.TemplateResponse(request, 
+    return templates.TemplateResponse(
+        request,
         "_restore_result.html",
         {
             "request": request,

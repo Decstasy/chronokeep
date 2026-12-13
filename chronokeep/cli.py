@@ -1,4 +1,5 @@
 """Chronokeep command-line interface."""
+
 from __future__ import annotations
 
 import typer
@@ -77,7 +78,9 @@ def list_sources():
     with session_scope() as db:
         for s in db.query(Source).order_by(Source.name).all():
             state = "on" if s.enabled else "off"
-            typer.echo(f"{s.slug:20} {state:3} {s.ssh_user}@{s.ssh_host} keep={s.retention} cron='{s.schedule_cron}'")
+            typer.echo(
+                f"{s.slug:20} {state:3} {s.ssh_user}@{s.ssh_host} keep={s.retention} cron='{s.schedule_cron}'"
+            )
 
 
 if __name__ == "__main__":

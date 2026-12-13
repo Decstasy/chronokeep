@@ -1,4 +1,5 @@
 """Unified authentication across enabled backends + LDAP user provisioning."""
+
 from __future__ import annotations
 
 from sqlalchemy import select
@@ -34,9 +35,7 @@ def authenticate(db: Session, username: str, password: str) -> User | None:
 
 
 def _provision_ldap_user(db: Session, result) -> User:
-    user = db.execute(
-        select(User).where(User.username == result.username)
-    ).scalar_one_or_none()
+    user = db.execute(select(User).where(User.username == result.username)).scalar_one_or_none()
     if user is None:
         user = User(
             username=result.username,
@@ -54,7 +53,11 @@ def _provision_ldap_user(db: Session, result) -> User:
 
 
 def create_local_user(
-    db: Session, username: str, password: str, *, is_admin: bool = False,
+    db: Session,
+    username: str,
+    password: str,
+    *,
+    is_admin: bool = False,
     display_name: str = "",
 ) -> User:
     user = User(
@@ -70,6 +73,4 @@ def create_local_user(
 
 
 def any_admin_exists(db: Session) -> bool:
-    return db.execute(
-        select(User).where(User.is_admin.is_(True))
-    ).first() is not None
+    return db.execute(select(User).where(User.is_admin.is_(True))).first() is not None

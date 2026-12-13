@@ -1,4 +1,5 @@
 """The rsync argv builder — the contract the whole engine depends on."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -9,12 +10,21 @@ from chronokeep.models import AuthMethod, Source
 
 def _source(**over) -> Source:
     s = Source(
-        name="acme", slug="acme", dest_subdir="acme",
-        ssh_host="host.example.com", ssh_port=22, ssh_user="backup",
-        auth_method=AuthMethod.key, secret_ref=None,
-        include_paths=["/etc", "/var/www"], exclude_patterns=[],
-        one_file_system=False, retention=7, schedule_cron="0 2 * * *",
-        bandwidth_limit_kbps=None, timeout_seconds=3600,
+        name="acme",
+        slug="acme",
+        dest_subdir="acme",
+        ssh_host="host.example.com",
+        ssh_port=22,
+        ssh_user="backup",
+        auth_method=AuthMethod.key,
+        secret_ref=None,
+        include_paths=["/etc", "/var/www"],
+        exclude_patterns=[],
+        one_file_system=False,
+        retention=7,
+        schedule_cron="0 2 * * *",
+        bandwidth_limit_kbps=None,
+        timeout_seconds=3600,
         extra_rsync_args=[],
     )
     for k, v in over.items():
@@ -40,7 +50,8 @@ def test_link_dest_and_tuning_flags(tmp_path):
     link = tmp_path / "latest"
     link.mkdir()
     src = _source(
-        one_file_system=True, bandwidth_limit_kbps=2048,
+        one_file_system=True,
+        bandwidth_limit_kbps=2048,
         exclude_patterns=["*.tmp", "cache/**"],
         extra_rsync_args=["--acls", "--xattrs"],
     )

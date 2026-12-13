@@ -1,4 +1,5 @@
 """Secret resolution: inline passthrough and vault:// reference parsing."""
+
 from __future__ import annotations
 
 import pytest

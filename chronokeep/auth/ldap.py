@@ -1,4 +1,5 @@
 """LDAP bind authentication (optional)."""
+
 from __future__ import annotations
 
 import logging
@@ -30,16 +31,15 @@ def authenticate(username: str, password: str) -> LdapResult | None:
     server = ldap3.Server(s.ldap_uri, get_info=ldap3.NONE)
     bind_pw = resolve_secret(s.ldap_bind_password)
     try:
-        svc = ldap3.Connection(
-            server, user=s.ldap_bind_dn, password=bind_pw, auto_bind=True
-        )
+        svc = ldap3.Connection(server, user=s.ldap_bind_dn, password=bind_pw, auto_bind=True)
     except Exception as exc:  # noqa: BLE001
         log.error("LDAP service bind failed: %s", exc)
         return None
 
     user_filter = s.ldap_user_filter.format(username=ldap3.utils.conv.escape_filter_chars(username))
     svc.search(
-        s.ldap_user_base, user_filter,
+        s.ldap_user_base,
+        user_filter,
         attributes=["cn", "displayName", "memberOf"],
     )
     if not svc.entries:

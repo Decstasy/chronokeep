@@ -1,4 +1,5 @@
 """Shared web dependencies: templates, current-user, admin guard."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -41,9 +42,7 @@ def current_user(request: Request, db: Session = Depends(get_db)) -> User | None
 
 def require_user(user: User | None = Depends(current_user)) -> User:
     if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_302_FOUND, headers={"Location": "/login"}
-        )
+        raise HTTPException(status_code=status.HTTP_302_FOUND, headers={"Location": "/login"})
     return user
 
 
