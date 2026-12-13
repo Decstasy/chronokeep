@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block content %}
+
+<div class="row-between">
+  <div>
+    <div class="eyebrow">Backup fleet</div>
+    <h1 class="page">{{ rows|length }} source{{ '' if rows|length == 1 else 's' }} under watch</h1>
+  </div>
+  {% if user.is_admin %}<a href="/sources/new" class="btn btn-primary">Add source</a>{% endif %}
+</div>
+
+{% if not rows %}
+<div class="panel empty" style="margin-top:22px">
+  No sources yet.{% if user.is_admin %} <a href="/sources/new" style="color:var(--brass-2)">Add the first one</a> to start keeping time.{% endif %}
+</div>
+{% else %}
+<div class="panel flush fleet" style="margin-top:22px">
+  {% for r in rows %}
+  <div class="fleet-row">
+    <div class="fleet-id">
+      <span class="name">
+        <span class="dot {{ m.state_class(r.state) }}{{ ' pulse' if r.running }}"></span>
+        <a href="/sources/{{ r.source.id }}">{{ r.source.name }}</a>
+      </span>
+      <span class="host">{{ r.source.ssh_user }}@{{ r.source.ssh_host }}{% if r.source.ssh_port != 22 %}:{{ r.source.ssh_port }}{% endif %}</span>
+    </div>
+    <div class="fleet-right">
+      {{ m.state_pip(r.state, r.label) }}
+      <span class="kv">next <b>{{ r.next.strftime('%b %d · %H:%M') if r.next else '—' }}</b></span>
+    </div>
+
+    <div class="fleet-ribbon">
+      {{ m.ribbon(r.filled, r.total, r.state, r.running) }}
+      <div class="ribbon-meta">
+        <span>oldest{% if r.filled >= r.total and r.total > 1 %} · next to recycle{% endif %}</span>
+        <span>
+          <span class="mono">{{ r.filled }}/{{ r.total }}</span> kept
+          {%- if r.last and r.last.bytes_transferred is not none %} · last <span class="mono">{{ r.last.bytes_transferred|filesizeformat_bin }}</span>{% endif %}
+          {%- if r.last %} · <span class="mono">{{ r.last.started_at.strftime('%b %d %H:%M') }}</span>{% endif %}
+        </span>
+        <span>newest</span>
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
+<h2 class="sect">Recent runs</h2>
+<div class="panel flush">
+  <table class="log">
+    <thead><tr>
+      <th>Started</th><th>Source</th><th>Result</th><th>Snapshot</th>
+      <th class="num">Transferred</th><th class="num">Duration</th>
+    </tr></thead>
+    <tbody>
+      {% for run in recent %}
+      <tr onclick="location.href='/runs/{{ run.id }}'">
+        <td class="mono">{{ run.started_at.strftime('%Y-%m-%d %H:%M') }}</td>
+        <td>{{ run.source.name }}</td>
+        <td>{{ m.run_pip(run.status) }}</td>
+        <td class="mono">{{ run.snapshot_name or '—' }}</td>
+        <td class="num">{{ run.bytes_transferred|filesizeformat_bin }}</td>
+        <td class="num">{{ m.duration(run) }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6" class="empty">No runs recorded yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

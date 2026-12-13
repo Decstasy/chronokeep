@@ -1,0 +1,210 @@
+# Chronokeep
+
+**Hard-link incremental backups of your Linux fleet — over plain SSH + rsync,
+with a web admin, scheduling, retention, and one-click restore.**
+
+A modern, GUI-driven take on the battle-tested `rsnapshot` rotation algorithm:
+every snapshot is a full, browsable directory tree, but files that didn't change
+between runs are **hard links** to the previous snapshot — a link-count bump,
+not a copy. A week of daily snapshots of a mostly-static server costs barely
+more than one.
+
+[![CI](https://github.com/decstasy/chronokeep/actions/workflows/ci.yml/badge.svg)](https://github.com/decstasy/chronokeep/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
+
+![Chronokeep dashboard](docs/img/dashboard.png)
+
+---
+
+## Features
+
+- 🔗 **Hard-link snapshots** — only changed files consume space; unchanged files
+  share an inode across every snapshot.
+- ♻️ **Recycle, don't delete** — the oldest snapshot is *renamed* (O(1)) into the
+  new one instead of a slow `rm -rf`, exactly as the original design intended.
+- 🖥️ **Web admin** — a dashboard that shows each source's **retention ribbon**,
+  health, dedup ratio, and run history at a glance.
+- ⏱️ **Per-source scheduling & retention** — a cron expression and a "keep N"
+  count per source; APScheduler runs them.
+- ↩️ **Guided restore** — browse any snapshot and push files back to any host;
+  dry-run by default.
+- 🔐 **Pluggable auth** — local Argon2 users, LDAP, and HashiCorp **Vault** for
+  secrets (`vault://…` references).
+- 🔑 **Setup mode** — generates an SSH key and the hardened `authorized_keys`
+  line to paste on your sources.
+- 📦 **One container, no build step, offline** — FastAPI + htmx + a hand-written
+  stylesheet; fonts and htmx are vendored.
+
+---
+
+## Quick start (Docker)
+
+```bash
+git clone https://github.com/decstasy/chronokeep && cd chronokeep
+cp .env.example .env                    # set CHRONOKEEP_SECRET_KEY: openssl rand -hex 32
+# edit docker-compose.yml → point the /backups volume at your storage
+docker compose up -d --build
+```
+
+Open <http://localhost:8080>. On first run you're taken to **Setup**:
+
+1. Create the administrator account.
+2. Generate the SSH key and copy the shown public key / hardened
+   `authorized_keys` line onto each server you want to back up.
+
+Then **Add source**, fill in host / paths / retention / schedule, hit **Test
+SSH & pin host key**, and **Run now**.
+
+> The backup storage volume must live on a filesystem that supports hard links
+> (ext4, xfs, btrfs, zfs — not most network/overlay mounts).
+
+### Without Docker
+
+```bash
+pip install .            # needs rsync + openssh-client on the host
+export CHRONOKEEP_DATA_DIR=./data CHRONOKEEP_STORAGE_DIR=./backups
+chronokeep serve         # web admin + scheduler on :8080
+```
+
+---
+
+## How a run works
+
+Snapshots live under `storage/<dest_subdir>/` as timestamped directories plus a
+`latest` symlink to the newest **successful** one:
+
+```
+acme-web/
+  2026-12-11T020000/
+  2026-12-12T020000/
+  2026-12-13T020000/   ← newest
+  latest -> 2026-12-13T020000
+```
+
+Each scheduled run:
+
+1. **Recycle.** If at the retention limit, the *oldest* snapshot directory is
+   **renamed** (`os.rename`, O(1)) to the new timestamp — no recursive `rm -rf`,
+   no fresh allocation. *A move is cheaper than delete + create.*
+2. **Hard-link from the last good run.** rsync runs with `--link-dest=<latest>`
+   and `--delete`, so unchanged files become hard links to the previous
+   snapshot's inodes (≈ 0 bytes), changed files are written fresh, and files
+   gone from the source are removed.
+
+Carrying the recycled directory forward is both safe *and* optimal: stable
+files already share one inode, so keeping the recycled copy keeps that shared
+inode (no duplication), while files that changed since the oldest snapshot but
+match `latest` get re-linked to `latest` by rsync in the same pass. One rsync,
+maximum dedup — the invariants are pinned by an on-disk test in
+`tests/test_rotation.py`.
+
+Only snapshots carrying a `.chronokeep-complete` marker are used as the
+hard-link basis, so an interrupted run never corrupts the chain.
+
+---
+
+## Configuring a source
+
+| Field | Meaning |
+|---|---|
+| **Include paths** | Remote absolute paths to back up (recreated under the snapshot with `rsync -R`). |
+| **Exclude patterns** | rsync `--exclude` patterns. |
+| **Keep** | Retention — how many snapshots to keep. |
+| **Schedule** | Cron expression (UTC). |
+| **Auth method** | Managed SSH key / forwarded ssh-agent / password (legacy). |
+| **Advanced** | Destination subdir, one-file-system, bandwidth cap, timeout, extra rsync args, pre/post shell hooks. |
+
+CLI equivalents:
+
+```bash
+chronokeep genkey                 # (re)generate the managed key, print pubkey
+chronokeep list                   # list sources
+chronokeep backup acme-web        # run one source now, in the foreground
+chronokeep create-admin alice 'S3cret...'   # scripted bootstrap
+```
+
+---
+
+## Restore
+
+**Source → Restore** lets you pick a snapshot, browse its tree (file link-counts
+are shown so you can *see* the dedup), select a subpath, and rsync it back to any
+host/user/path. **Dry run is on by default** — review the plan, then apply. The
+optional `--delete` makes the restore an exact mirror.
+
+---
+
+## Authentication & secrets
+
+- **Local users** — Argon2id-hashed passwords. The bootstrap admin is always
+  local.
+- **LDAP** — set `CHRONOKEEP_AUTH_BACKENDS=local,ldap` and the `LDAP_*` vars.
+  Users are provisioned on first login; membership of `LDAP_ADMIN_GROUP` grants
+  admin.
+- **HashiCorp Vault** — any secret field (SSH key passphrase, host password,
+  LDAP bind password) may be a reference `vault://<mount>/<path>#<field>`,
+  resolved at use time via the KV v2 engine. Nothing sensitive is stored in the
+  database.
+
+See `.env.example` for every setting.
+
+---
+
+## Security notes
+
+- Host keys are pinned to `data/ssh/known_hosts` on first connect and verified
+  thereafter.
+- Sessions are signed cookies — set a strong `CHRONOKEEP_SECRET_KEY` and
+  `CHRONOKEEP_COOKIE_SECURE=true` behind HTTPS.
+- Run Chronokeep behind a TLS-terminating reverse proxy.
+- For least privilege, use a dedicated backup user with the hardened
+  `authorized_keys` line; for strict read-only pull, pair the key with
+  `rrsync -ro /` via a forced `command=`.
+- Password auth (`sshpass`) is supported for legacy hosts but discouraged —
+  prefer keys or agent forwarding.
+
+Full deployment guidance and the vulnerability-reporting process are in
+[SECURITY.md](SECURITY.md).
+
+---
+
+## Architecture
+
+```
+FastAPI (web admin, auth)  ─┐
+APScheduler (cron per src) ─┼─> engine/  rotation + rsync runner + restore + ssh
+SQLAlchemy / SQLite        ─┘            (subprocess rsync over ssh)
+htmx + hand-written CSS ("Night Watch" console), self-hosted fonts — offline, single container
+```
+
+- **`engine/rotation.py`** — pure, unit-tested rotation planner + filesystem ops.
+- **`engine/runner.py`** — builds & runs rsync, parses `--stats`, records runs.
+- **`engine/restore.py`** — sandboxed snapshot browsing + restore.
+- **`engine/ssh.py`** — ed25519 keygen, known_hosts pinning, transport command.
+- **`scheduler.py`** — one cron job per enabled source.
+- **`auth/`, `secrets/`** — local/LDAP auth and Vault-backed secret resolution.
+
+SQLite is the default; the data layer is plain SQLAlchemy 2.0, so swapping in
+Postgres is a URL change. A deeper tour for contributors is in
+[CONTRIBUTING.md](CONTRIBUTING.md).
+
+---
+
+## Development
+
+```bash
+make install     # uv venv + dev deps
+make test        # pytest (incl. real-rsync hard-link tests)
+make run         # local web admin on :8080
+make preview     # render the UI with fixture data, no DB/auth needed
+```
+
+See **[CONTRIBUTING.md](CONTRIBUTING.md)** for the architecture tour, the test
+layout, and how to make common changes.
+
+---
+
+## License
+
+[MIT](LICENSE) © Dennis Ullrich

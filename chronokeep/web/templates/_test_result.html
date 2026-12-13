@@ -1,0 +1,6 @@
+{% if ok %}
+<div class="notice ok">✓ Connection succeeded{% if pinned %} · host key pinned{% endif %}.</div>
+{% else %}
+<div class="notice bad">✗ Connection failed.</div>
+{% endif %}
+{% if detail %}<pre class="term short" style="margin-top:10px">{{ detail }}</pre>{% endif %}

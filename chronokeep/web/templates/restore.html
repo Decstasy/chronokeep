@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block content %}
+<a href="/sources/{{ source.id }}" class="eyebrow">← {{ source.name }}</a>
+<h1 class="page">Restore</h1>
+<p class="hint" style="margin:4px 0 24px">Browse a snapshot and push files back to a host. Dry-run first, always.</p>
+
+<div class="grid2" style="align-items:start">
+  <div>
+    <form method="get" style="display:flex;align-items:center;gap:10px;margin-bottom:14px">
+      <label class="flabel" style="margin:0">Snapshot</label>
+      <select name="snapshot" class="mono" onchange="this.form.submit()" style="width:auto">
+        {% for snap in snapshots %}<option value="{{ snap }}" {{ 'selected' if snap == snapshot }}>{{ snap }}</option>{% endfor %}
+      </select>
+    </form>
+
+    <div class="panel flush">
+      <div class="tree crumb">/{{ path }}</div>
+      <div class="tree" style="max-height:420px;overflow:auto">
+        {% if path %}<a href="?snapshot={{ snapshot }}&path={{ parent }}" class="ent" style="color:var(--muted)">../ up</a>{% endif %}
+        {% for e in entries %}
+          {% if e.is_dir %}
+          <a href="?snapshot={{ snapshot }}&path={{ e.path }}" class="ent">
+            <span>▸ {{ e.name }}/</span>
+            <button type="button" class="links" style="background:none;border:0;cursor:pointer;color:var(--brass-2)"
+                    onclick="event.preventDefault();document.getElementById('subpath').value='{{ e.path }}'">select</button>
+          </a>
+          {% else %}
+          <div class="ent">
+            <span style="min-width:0;overflow:hidden;text-overflow:ellipsis">· {{ e.name }} <span class="links">{{ e.links }} link{{ '' if e.links == 1 else 's' }}</span></span>
+            <button type="button" class="links" style="background:none;border:0;cursor:pointer;color:var(--brass-2)"
+                    onclick="document.getElementById('subpath').value='{{ e.path }}'">select</button>
+          </div>
+          {% endif %}
+        {% else %}
+          <div class="empty">Empty.</div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <h2 class="sect" style="margin-top:0">Restore target</h2>
+    <form hx-post="/sources/{{ source.id }}/restore" hx-target="#restoreresult" hx-swap="innerHTML"
+          hx-indicator="#restorespin" class="panel" style="padding:20px">
+      <input type="hidden" name="snapshot" value="{{ snapshot }}">
+      <div class="field">
+        <label>Source subpath in snapshot</label>
+        <input id="subpath" name="subpath" class="mono" value="{{ path }}" placeholder="(whole snapshot)">
+        <p class="hint">Hit “select” in the browser to fill this.</p>
+      </div>
+      <div class="grid3">
+        <div class="field" style="grid-column:span 2;margin-bottom:0"><label>Dest host</label><input name="dest_host" value="{{ source.ssh_host }}"></div>
+        <div class="field" style="margin-bottom:0"><label>Port</label><input name="port" type="number" value="{{ source.ssh_port }}"></div>
+      </div>
+      <div class="field"><label>Dest user</label><input name="dest_user" value="{{ source.ssh_user }}"></div>
+      <div class="field"><label>Dest path</label><input name="dest_path" class="mono" placeholder="/restore/target" required></div>
+      <div style="display:flex;gap:22px;margin:4px 0 16px">
+        <label class="check"><input type="checkbox" name="dry_run" checked> Dry run</label>
+        <label class="check"><input type="checkbox" name="delete"> <span style="color:var(--fail)">--delete</span> mirror</label>
+      </div>
+      <button class="btn btn-primary">Run restore</button>
+      <span id="restorespin" class="htmx-indicator mono" style="color:var(--faint);margin-left:10px;font-size:var(--t-xs)">running…</span>
+    </form>
+    <div id="restoreresult" style="margin-top:14px"></div>
+  </div>
+</div>
+{% endblock %}

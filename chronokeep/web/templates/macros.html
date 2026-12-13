@@ -1,0 +1,37 @@
+{# --- state → class / label ---------------------------------------- #}
+{% macro state_class(state) -%}
+{{ {"healthy":"s-fresh","running":"s-run","overdue":"s-warn","failed":"s-fail"}.get(state, "s-idle") }}
+{%- endmacro %}
+
+{% macro state_pip(state, label) -%}
+<span class="state {{ state_class(state) }}"><span class="dot {{ state_class(state) }}{{ ' pulse' if state == 'running' }}"></span><b>{{ label or state }}</b></span>
+{%- endmacro %}
+
+{# map a run status enum straight to a pip #}
+{% macro run_pip(status) -%}
+{% set s = status.value if status else "none" %}
+{% set m = {"success":"healthy","running":"running","partial":"overdue","failed":"failed"} %}
+{{ state_pip(m.get(s, "idle"), s if s != "none" else "—") }}
+{%- endmacro %}
+
+{% macro duration(run) -%}
+{% if run and run.duration_seconds is not none %}{% set d = run.duration_seconds|int %}{{ "%dm%02ds"|format(d//60, d%60) }}{% else %}—{% endif %}
+{%- endmacro %}
+
+{# --- the retention ribbon ------------------------------------------ #}
+{#  filled = present snapshots, total = retention, state drives the hue,
+    running appends a live "writing" cell. Left = oldest, right = newest. #}
+{% macro ribbon(filled, total, state, running=False) -%}
+{% set sc = state_class(state) %}
+{% set cap = filled >= total %}
+{% set empties = [total - filled - (1 if running else 0), 0]|max %}
+<div class="ribbon {{ sc }}">
+  {% for i in range(filled) %}
+    {% set is_newest = (i == filled - 1) and not running %}
+    {% set is_recycle = (i == 0) and cap and total > 1 %}
+    <span class="cell fill{{ ' newest' if is_newest }}{{ ' recycle' if is_recycle }}"></span>
+  {% endfor %}
+  {% if running %}<span class="cell writing"></span>{% endif %}
+  {% for _ in range(empties) %}<span class="cell empty"></span>{% endfor %}
+</div>
+{%- endmacro %}

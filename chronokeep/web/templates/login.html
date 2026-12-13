@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="center-wrap">
+  <div class="brandblock">
+    <div class="wordmark" style="justify-content:center;font-size:1.1rem;letter-spacing:0.22em"><span class="glyph"></span>CHRONOKEEP</div>
+    <div class="sub">Time-travel backups for your fleet</div>
+  </div>
+  {% if error %}<div class="notice bad" style="margin-bottom:16px">{{ error }}</div>{% endif %}
+  <form method="post" action="/login" class="panel" style="padding:24px">
+    <div class="field">
+      <label>Operator</label>
+      <input name="username" autofocus required>
+    </div>
+    <div class="field">
+      <label>Password</label>
+      <input name="password" type="password" required>
+    </div>
+    <button class="btn btn-primary" style="width:100%;justify-content:center">Sign in</button>
+  </form>
+</div>
+{% endblock %}

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Chronokeep{% endblock %}</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/vendor/htmx.min.js" defer></script>
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+{% if user %}
+<header class="topbar">
+  <div class="topbar-in">
+    <a href="/" class="wordmark"><span class="glyph"></span>CHRONOKEEP</a>
+    <nav class="nav">
+      <a href="/" class="{{ 'active' if active == 'dashboard' }}">Fleet</a>
+      {% if user.is_admin %}<a href="/sources/new" class="{{ 'active' if active == 'new' }}">Add source</a>{% endif %}
+    </nav>
+    {% if fleet_sum %}
+    <div class="fleet-sum">
+      {% if fleet_sum.fresh %}<span class="stat"><span class="dot s-fresh"></span>{{ fleet_sum.fresh }} healthy</span>{% endif %}
+      {% if fleet_sum.run %}<span class="stat"><span class="dot s-run pulse"></span>{{ fleet_sum.run }} running</span>{% endif %}
+      {% if fleet_sum.warn %}<span class="stat"><span class="dot s-warn"></span>{{ fleet_sum.warn }} overdue</span>{% endif %}
+      {% if fleet_sum.fail %}<span class="stat"><span class="dot s-fail"></span>{{ fleet_sum.fail }} failed</span>{% endif %}
+    </div>
+    {% endif %}
+    <div class="spacer"></div>
+    <span class="whoami"><b>{{ user.display_name or user.username }}</b>{% if user.is_admin %} · operator{% endif %}</span>
+    <a href="/logout" class="nav" style="color:var(--faint)">Sign out</a>
+  </div>
+</header>
+{% endif %}
+<main class="shell">
+  {% block content %}{% endblock %}
+</main>
+</body>
+</html>

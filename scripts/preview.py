@@ -1,0 +1,132 @@
+"""Render every template with seeded fixture data to standalone HTML.
+
+Lets you iterate on the UI (and screenshot it) without a running server,
+auth, or a database. Usage:
+
+    uv run python scripts/preview.py ./_preview
+    (cd ./_preview && python -m http.server 8099)
+    # then open http://localhost:8099/dashboard.html
+
+Serving over HTTP (rather than file://) matters so the absolute /static/*
+asset paths resolve; this script symlinks the real static tree into the
+output directory for you.
+"""
+from __future__ import annotations
+
+import os
+import shutil
+import sys
+from datetime import datetime, timedelta
+from types import SimpleNamespace as NS
+
+os.environ.setdefault("CHRONOKEEP_DATA_DIR", "/tmp/chronokeep-preview/data")
+os.environ.setdefault("CHRONOKEEP_STORAGE_DIR", "/tmp/chronokeep-preview/backups")
+os.environ.setdefault("CHRONOKEEP_SECRET_KEY", "preview-only")
+
+import chronokeep  # noqa: E402
+from chronokeep.models import AuthMethod, RunStatus  # noqa: E402
+from chronokeep.web.deps import templates  # noqa: E402
+
+OUT = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else "_preview")
+os.makedirs(OUT, exist_ok=True)
+
+static_src = os.path.join(os.path.dirname(chronokeep.__file__), "web", "static")
+link = os.path.join(OUT, "static")
+if os.path.islink(link) or os.path.exists(link):
+    (os.unlink if os.path.islink(link) else shutil.rmtree)(link)
+os.symlink(static_src, link)
+
+env = templates.env
+now = datetime(2026, 12, 13, 2, 14)
+
+
+def run(sid, rid, status, mins_ago, dur, xfer, snap, name, link_dest=None, log=""):
+    return NS(
+        id=rid, source_id=sid, source=NS(name=name), status=status,
+        started_at=now - timedelta(minutes=mins_ago),
+        finished_at=now - timedelta(minutes=mins_ago) + timedelta(seconds=dur),
+        duration_seconds=float(dur), bytes_transferred=xfer, total_bytes=xfer * 40,
+        num_files=int(xfer / 900), snapshot_name=snap, link_dest_name=link_dest,
+        recycled_from=("2026-12-06T020000" if link_dest else None),
+        rsync_exit_code=0 if status != RunStatus.failed else 23, log=log,
+    )
+
+
+def source(i, name, user, host, port, enabled, retention, cron):
+    return NS(
+        id=i, name=name, slug=name, ssh_user=user, ssh_host=host, ssh_port=port,
+        enabled=enabled, retention=retention, schedule_cron=cron,
+        include_paths=["/etc", "/var/www"], exclude_patterns=[], one_file_system=False,
+        dest_subdir=name, secret_ref=None, auth_method=AuthMethod.key,
+        bandwidth_limit_kbps=None, timeout_seconds=21600, extra_rsync_args=[],
+        pre_hook=None, post_hook=None,
+    )
+
+
+user = NS(username="dj", display_name="DJ", is_admin=True)
+srcs = [
+    source(1, "acme-web-01", "backup", "web01.acme.internal", 22, True, 7, "0 2 * * *"),
+    source(2, "postgres-primary", "root", "db.acme.internal", 22, True, 14, "0 */6 * * *"),
+    source(3, "mail-store", "backup", "mail.acme.internal", 2222, False, 30, "30 1 * * *"),
+]
+last = {
+    1: run(1, 11, RunStatus.success, 720, 487, 1_240_000_000, "2026-12-13T020000", "acme-web-01", "2026-12-12T020000"),
+    2: run(2, 12, RunStatus.running, 3, 180, 92_000_000, "2026-12-13T020000", "postgres-primary", "2026-12-12T200000"),
+    3: run(3, 13, RunStatus.failed, 1560, 44, 0, None, "mail-store"),
+}
+
+
+def row(s, lr, nxt, snaps, state, label, running):
+    return {"source": s, "last": lr, "next": nxt, "snapshots": snaps, "state": state,
+            "label": label, "running": running, "filled": min(snaps, s.retention), "total": s.retention}
+
+
+rows = [
+    row(srcs[0], last[1], now + timedelta(hours=14), 7, "healthy", "healthy", False),
+    row(srcs[1], last[2], now + timedelta(hours=4), 11, "running", "running", True),
+    row(srcs[2], last[3], None, 30, "failed", "failed", False),
+]
+recent = [last[2], last[1],
+          run(1, 10, RunStatus.success, 2160, 501, 980_000_000, "2026-12-12T020000", "acme-web-01", "2026-12-11T020000"),
+          last[3],
+          run(2, 9, RunStatus.partial, 540, 150, 61_000_000, "2026-12-12T200000", "postgres-primary", "2026-12-12T140000")]
+detail_runs = [last[1],
+               run(1, 10, RunStatus.success, 2160, 501, 980_000_000, "2026-12-12T020000", "acme-web-01", "2026-12-11T020000"),
+               run(1, 8, RunStatus.partial, 3600, 455, 1_020_000_000, "2026-12-11T020000", "acme-web-01", "2026-12-10T020000")]
+snapshots = [f"2026-12-{d:02d}T020000" for d in (13, 12, 11, 10, 9, 8, 7)]
+sample_log = (
+    "[plan] new=2026-12-13T020000 recycle=2026-12-06T020000 link_dest=2026-12-12T020000 prune=[]\n"
+    "[rsync] rsync -a -R --delete --numeric-ids --stats --link-dest .../2026-12-12T020000 "
+    "backup@web01.acme.internal:/etc backup@web01.acme.internal:/var/www .../2026-12-13T020000/\n"
+    "Number of regular files transferred: 487\n"
+    "Total file size: 49,200,310,992 bytes\n"
+    "Total transferred file size: 1,240,118,004 bytes\n"
+    "[finalize] latest -> 2026-12-13T020000"
+)
+entries = [
+    NS(name="etc", path="etc", is_dir=True, size=0, links=1),
+    NS(name="var", path="var", is_dir=True, size=0, links=1),
+    NS(name="hosts", path="hosts", is_dir=False, size=312, links=7),
+    NS(name="nginx.conf", path="nginx.conf", is_dir=False, size=2481, links=4),
+]
+pubkey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK9chronokeepExamplePublicKeyValue chronokeep"
+
+pages = {
+    "login.html": dict(error=None, user=None),
+    "setup.html": dict(error=None, key_exists=True, user=None, public_key=pubkey,
+                       authorized_line="restrict " + pubkey),
+    "dashboard.html": dict(user=user, rows=rows, recent=recent, active="dashboard",
+                           fleet_sum={"fresh": 1, "run": 1, "warn": 0, "fail": 1}),
+    "source_detail.html": dict(user=user, source=srcs[0], runs=detail_runs, snapshots=snapshots,
+                               next=now + timedelta(hours=14), used=3_900_000_000, dedup=8.9,
+                               state="healthy", label="healthy", last=last[1], filled=7, total=7),
+    "source_form.html": dict(user=user, source=None, AuthMethod=AuthMethod),
+    "run_detail.html": dict(user=user, run=run(1, 11, RunStatus.success, 720, 487, 1_240_000_000,
+                            "2026-12-13T020000", "acme-web-01", "2026-12-12T020000", log=sample_log)),
+    "restore.html": dict(user=user, source=srcs[0], snapshots=snapshots, snapshot=snapshots[0],
+                         path="etc", parent="", entries=entries),
+}
+for name, ctx in pages.items():
+    (open(os.path.join(OUT, name), "w")).write(env.get_template(name).render(**ctx))
+    print("rendered", name)
+print(f"\nServe it:  (cd {OUT} && python -m http.server 8099)")

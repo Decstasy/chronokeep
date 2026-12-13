@@ -1,0 +1,98 @@
+"""End-to-end web flow through the FastAPI app with a real TestClient."""
+from __future__ import annotations
+
+import re
+
+
+def test_healthz_is_open(client):
+    r = client.get("/healthz")
+    assert r.status_code == 200
+    assert r.json() == {"status": "ok"}
+
+
+def test_unbootstrapped_redirects_to_setup(client):
+    r = client.get("/", follow_redirects=False)
+    assert r.status_code == 302
+    assert r.headers["location"] == "/setup"
+
+
+def test_setup_rejects_mismatched_password(client):
+    r = client.post(
+        "/setup",
+        data={"username": "admin", "password": "longenough1", "password2": "different1"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 400
+
+
+def test_full_admin_flow(client):
+    # 1. bootstrap the admin
+    r = client.post(
+        "/setup",
+        data={"username": "admin", "password": "sup3rsecret!", "password2": "sup3rsecret!"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 302 and r.headers["location"] == "/"
+
+    # 2. dashboard now reachable (session cookie held by client)
+    r = client.get("/")
+    assert r.status_code == 200
+    assert "CHRONOKEEP" in r.text  # console wordmark in the top bar
+
+    # 3. create a source
+    r = client.post(
+        "/sources",
+        data={
+            "name": "Acme Web", "enabled": "on", "ssh_host": "web.acme.test",
+            "ssh_port": "22", "ssh_user": "backup", "auth_method": "key",
+            "include_paths": "/etc\n/var/www", "exclude_patterns": "*.tmp",
+            "retention": "5", "schedule_cron": "0 3 * * *",
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 302
+    sid = int(re.search(r"/sources/(\d+)", r.headers["location"]).group(1))
+
+    # 4. detail page reflects the config
+    r = client.get(f"/sources/{sid}")
+    assert r.status_code == 200
+    assert "Acme Web" in r.text
+    assert "web.acme.test" in r.text
+
+    # 5. it shows up on the dashboard
+    assert "Acme Web" in client.get("/").text
+
+    # 6. edit changes retention
+    r = client.post(
+        f"/sources/{sid}",
+        data={
+            "name": "Acme Web", "enabled": "on", "ssh_host": "web.acme.test",
+            "ssh_port": "22", "ssh_user": "backup", "auth_method": "key",
+            "include_paths": "/etc", "exclude_patterns": "",
+            "retention": "10", "schedule_cron": "0 3 * * *",
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 302
+    # detail stat card renders "<snapshots> / <retention>"
+    assert "/ 10" in client.get(f"/sources/{sid}").text  # retention updated
+
+    # 7. logout drops the session
+    r = client.get("/logout", follow_redirects=False)
+    assert r.status_code == 302 and r.headers["location"] == "/login"
+    r = client.get("/", follow_redirects=False)
+    assert r.status_code == 302 and r.headers["location"] == "/login"
+
+
+def test_login_with_bad_credentials(client):
+    client.post(
+        "/setup",
+        data={"username": "admin", "password": "sup3rsecret!", "password2": "sup3rsecret!"},
+        follow_redirects=False,
+    )
+    client.get("/logout")
+    r = client.post(
+        "/login", data={"username": "admin", "password": "wrong"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 401

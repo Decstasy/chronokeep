@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block content %}
+
+<div class="row-between">
+  <div class="fleet-id">
+    <a href="/" class="eyebrow">← Fleet</a>
+    <span class="name" style="font-size:var(--t-xl);margin-top:2px">
+      <span class="dot {{ m.state_class(state) }}{{ ' pulse' if state == 'running' }}"></span>{{ source.name }}
+    </span>
+    <span class="host">{{ source.ssh_user }}@{{ source.ssh_host }}:{{ source.ssh_port }} · keeps {{ source.include_paths|length }} path{{ '' if source.include_paths|length == 1 else 's' }}</span>
+  </div>
+  <div style="display:flex;gap:10px;align-items:center">
+    <form method="post" action="/sources/{{ source.id }}/run"><button class="btn btn-run">▶ Run now</button></form>
+    <a href="/sources/{{ source.id }}/restore" class="btn">Restore…</a>
+    {% if user.is_admin %}<a href="/sources/{{ source.id }}/edit" class="btn btn-ghost">Edit</a>{% endif %}
+  </div>
+</div>
+
+<div class="readout" style="margin-top:22px">
+  <div class="cellv lead">
+    <div class="lab">Snapshots kept</div>
+    <div class="val mono">{{ filled }} / {{ total }}</div>
+  </div>
+  <div class="cellv">
+    <div class="lab">On disk (deduped)</div>
+    <div class="val">{{ used|filesizeformat_bin }}</div>
+  </div>
+  <div class="cellv">
+    <div class="lab">Space saved</div>
+    <div class="val">{% if dedup %}{{ "%.1f×"|format(dedup) }}{% else %}—{% endif %}</div>
+  </div>
+  <div class="cellv">
+    <div class="lab">Next run</div>
+    <div class="val mono" style="font-size:var(--t-base)">{{ next.strftime('%b %d · %H:%M') if next else '—' }}</div>
+  </div>
+</div>
+
+<div class="panel" style="margin-top:16px;padding:20px 22px">
+  {{ m.ribbon(filled, total, state, state == 'running') }}
+  <div class="ribbon-meta">
+    <span>oldest{% if filled >= total and total > 1 %} · recycles next run{% endif %}</span>
+    <span class="mono">every <b style="color:var(--muted)">{{ source.schedule_cron }}</b></span>
+    <span>newest</span>
+  </div>
+</div>
+
+<div class="grid2" style="margin-top:34px;align-items:start">
+  <div>
+    <h2 class="sect" style="margin-top:0">Connectivity</h2>
+    <div class="panel" style="padding:18px">
+      <button class="btn" hx-post="/sources/{{ source.id }}/test" hx-target="#testresult"
+              hx-swap="innerHTML" hx-indicator="#testspin">Test SSH &amp; pin host key</button>
+      <span id="testspin" class="htmx-indicator mono" style="color:var(--faint);margin-left:10px;font-size:var(--t-xs)">probing…</span>
+      <div id="testresult" style="margin-top:14px"></div>
+    </div>
+
+    <h2 class="sect">Snapshots</h2>
+    <div class="panel flush">
+      <div class="tree" style="max-height:320px;overflow:auto">
+        {% for snap in snapshots %}
+        <a href="/sources/{{ source.id }}/restore?snapshot={{ snap }}" class="ent">
+          <span>{{ snap }}</span><span class="links">browse</span>
+        </a>
+        {% else %}
+        <div class="empty">No snapshots yet.</div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <h2 class="sect" style="margin-top:0">Run history</h2>
+    <div class="panel flush">
+      <table class="log">
+        <thead><tr><th>Started</th><th>Result</th><th class="num">Xfer</th><th class="num">Dur</th></tr></thead>
+        <tbody>
+          {% for run in runs %}
+          <tr onclick="location.href='/runs/{{ run.id }}'">
+            <td class="mono">{{ run.started_at.strftime('%m-%d %H:%M') }}</td>
+            <td>{{ m.run_pip(run.status) }}</td>
+            <td class="num">{{ run.bytes_transferred|filesizeformat_bin }}</td>
+            <td class="num">{{ m.duration(run) }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="4" class="empty">No runs yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

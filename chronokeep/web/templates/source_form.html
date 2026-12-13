@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block content %}
+{% set s = source %}
+<div style="max-width:780px;margin:0 auto">
+  <a href="{{ '/sources/%d'|format(s.id) if s else '/' }}" class="eyebrow">← Back</a>
+  <h1 class="page" style="margin-bottom:22px">{{ "Edit source" if s else "Add source" }}</h1>
+
+  <form id="srcform" method="post" action="{{ '/sources/%d'|format(s.id) if s else '/sources' }}" class="stack">
+
+    <section class="panel form-sect">
+      <h3>Transport</h3>
+      <div class="grid2">
+        <div class="field"><label>Name</label><input name="name" value="{{ s.name if s else '' }}" required></div>
+        <label class="check" style="margin-top:26px"><input type="checkbox" name="enabled" {{ 'checked' if (not s or s.enabled) }}> Enabled — schedule runs</label>
+      </div>
+      <div class="grid3">
+        <div class="field" style="grid-column:span 2"><label>SSH host</label><input name="ssh_host" value="{{ s.ssh_host if s else '' }}" placeholder="web01.example.com" required></div>
+        <div class="field"><label>Port</label><input name="ssh_port" type="number" value="{{ s.ssh_port if s else 22 }}"></div>
+      </div>
+      <div class="grid2">
+        <div class="field"><label>SSH user</label><input name="ssh_user" value="{{ s.ssh_user if s else 'root' }}"></div>
+        <div class="field">
+          <label>Auth method</label>
+          <select name="auth_method" data-auth-select>
+            {% set am = s.auth_method.value if s else 'key' %}
+            <option value="key" {{ 'selected' if am == 'key' }}>Managed SSH key</option>
+            <option value="agent" {{ 'selected' if am == 'agent' }}>ssh-agent (forwarded)</option>
+            <option value="password" {{ 'selected' if am == 'password' }}>Password (legacy)</option>
+          </select>
+        </div>
+      </div>
+      <div class="field" style="margin-bottom:0" data-secret-field>
+        <label>Key name or secret reference</label>
+        <input name="secret_ref" class="mono" value="{{ s.secret_ref or '' if s else '' }}" placeholder="vault://secret/chronokeep/acme#password">
+        <p class="hint" data-auth-note="key">Blank uses the default managed key. Or name an alternate key / a <span class="mono">vault://</span> ref.</p>
+        <p class="hint" data-auth-note="password" hidden>Inline password, or a <span class="mono">vault://path#field</span> reference (recommended).</p>
+      </div>
+    </section>
+
+    <section class="panel form-sect">
+      <h3>What to back up</h3>
+      <div class="field">
+        <label>Include paths — one per line</label>
+        <textarea name="include_paths" rows="4" class="mono" placeholder="/etc&#10;/var/www&#10;/home">{{ s.include_paths|join('\n') if s else '' }}</textarea>
+      </div>
+      <div class="field" style="margin-bottom:0">
+        <label>Exclude patterns — one per line</label>
+        <textarea name="exclude_patterns" rows="3" class="mono" placeholder="*.tmp&#10;/var/www/cache/**">{{ s.exclude_patterns|join('\n') if s else '' }}</textarea>
+      </div>
+    </section>
+
+    <section class="panel form-sect">
+      <h3>Retention &amp; schedule</h3>
+      <div class="grid2">
+        <div class="field" style="margin-bottom:0">
+          <label>Snapshots to keep</label>
+          <input name="retention" type="number" min="1" value="{{ s.retention if s else 7 }}">
+          <p class="hint">Oldest is recycled (renamed, not deleted) once this many exist.</p>
+        </div>
+        <div class="field" style="margin-bottom:0">
+          <label>Schedule — cron, UTC</label>
+          <input name="schedule_cron" class="mono" value="{{ s.schedule_cron if s else '0 2 * * *' }}">
+          <p class="hint"><span class="mono">0 2 * * *</span> = daily at 02:00</p>
+        </div>
+      </div>
+    </section>
+
+    <details class="panel spoiler">
+      <summary><span class="chev">▶</span> Advanced</summary>
+      <div class="body stack">
+        <div class="grid2">
+          <div class="field" style="margin:0"><label>Destination subdir</label><input name="dest_subdir" class="mono" value="{{ s.dest_subdir if s else '' }}" placeholder="(defaults to slug)"></div>
+          <label class="check" style="margin-top:26px"><input type="checkbox" name="one_file_system" {{ 'checked' if s and s.one_file_system }}> Stay on one file system</label>
+        </div>
+        <div class="grid2">
+          <div class="field" style="margin:0"><label>Bandwidth limit — KB/s</label><input name="bandwidth_limit_kbps" type="number" value="{{ s.bandwidth_limit_kbps or '' if s else '' }}" placeholder="unlimited"></div>
+          <div class="field" style="margin:0"><label>Timeout — seconds</label><input name="timeout_seconds" type="number" value="{{ s.timeout_seconds if s else 21600 }}"></div>
+        </div>
+        <div class="field" style="margin:0">
+          <label>Extra rsync args — one per line</label>
+          <textarea name="extra_rsync_args" rows="2" class="mono" placeholder="--acls&#10;--xattrs">{{ s.extra_rsync_args|join('\n') if s else '' }}</textarea>
+        </div>
+        <div class="grid2">
+          <div class="field" style="margin:0"><label>Pre-backup hook</label><textarea name="pre_hook" rows="2" class="mono">{{ s.pre_hook or '' if s else '' }}</textarea></div>
+          <div class="field" style="margin:0"><label>Post-backup hook</label><textarea name="post_hook" rows="2" class="mono">{{ s.post_hook or '' if s else '' }}</textarea></div>
+        </div>
+      </div>
+    </details>
+  </form>
+
+  <div class="row-between" style="margin-top:20px">
+    <button form="srcform" class="btn btn-primary">Save source</button>
+    {% if s %}
+    <form method="post" action="/sources/{{ s.id }}/delete" onsubmit="return confirm('Delete this source? Snapshots on disk are kept.')">
+      <button class="btn btn-danger">Delete source</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

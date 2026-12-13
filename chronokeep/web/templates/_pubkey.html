@@ -1,0 +1,19 @@
+<div class="stack">
+  <div>
+    <div class="row-between" style="margin-bottom:6px">
+      <span class="flabel" style="margin:0">Public key</span>
+      <button type="button" class="btn btn-sm btn-ghost" data-copy="#pubkey">copy</button>
+    </div>
+    <textarea id="pubkey" readonly rows="2" class="mono">{{ public_key }}</textarea>
+  </div>
+  {% if authorized_line %}
+  <div>
+    <div class="row-between" style="margin-bottom:6px">
+      <span class="flabel" style="margin:0">Hardened <span class="mono">authorized_keys</span> line — paste on each source</span>
+      <button type="button" class="btn btn-sm btn-ghost" data-copy="#authline">copy</button>
+    </div>
+    <textarea id="authline" readonly rows="2" class="mono">{{ authorized_line }}</textarea>
+    <p class="hint">Add to <span class="mono">~/.ssh/authorized_keys</span> of the backup user. For read-only pull, pair it with <span class="mono">rrsync -ro /</span> via a forced <span class="mono">command=</span>.</p>
+  </div>
+  {% endif %}
+</div>

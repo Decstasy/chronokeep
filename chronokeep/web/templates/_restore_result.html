@@ -1,0 +1,8 @@
+{% if dry_run %}
+<div class="notice warn">Dry run — nothing was written. Review the plan, then uncheck “Dry run” to apply.</div>
+{% elif ok %}
+<div class="notice ok">✓ Restore completed.</div>
+{% else %}
+<div class="notice bad">✗ Restore failed — see transcript.</div>
+{% endif %}
+<pre class="term short" style="margin-top:10px">{{ output }}</pre>
