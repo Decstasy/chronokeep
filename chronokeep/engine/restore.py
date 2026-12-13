@@ -7,8 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..config import get_settings
-from ..models import AuthMethod, Source
-from ..secrets import resolve_secret
+from ..models import Source
 from . import ssh
 
 
@@ -65,11 +64,9 @@ def restore_to_host(
     if base not in src.parents and src != base:
         raise ValueError("path escapes snapshot root")
 
-    use_agent = source.auth_method == AuthMethod.agent
-    key_name = None if use_agent else (source.secret_ref or ssh.DEFAULT_KEY_NAME)
-    transport = ssh.ssh_transport_command(port=port, key_name=key_name, use_agent=use_agent)
+    transport = ssh.build_transport(source.auth_method, source.secret_enc, port)
 
-    argv = ["rsync", "-a", "--numeric-ids", "-e", transport]
+    argv = ["rsync", "-a", "--numeric-ids", "-e", transport.command]
     if dry_run:
         argv += ["-n", "-v"]
     if delete:
@@ -77,21 +74,21 @@ def restore_to_host(
     # trailing slash: copy the *contents* of src into dest_path
     argv.append(str(src) + "/")
     argv.append(f"{dest_user}@{dest_host}:{dest_path}")
-
-    password = None
-    if source.auth_method == AuthMethod.password:
-        password = resolve_secret(source.secret_ref)
+    if transport.password:
         argv = ["sshpass", "-e", *argv]
 
     import os
 
     env = dict(os.environ)
-    if password:
-        env["SSHPASS"] = password
-    return subprocess.run(
-        argv,
-        capture_output=True,
-        text=True,
-        timeout=source.timeout_seconds + 60,
-        env=env,
-    )
+    if transport.password:
+        env["SSHPASS"] = transport.password
+    try:
+        return subprocess.run(
+            argv,
+            capture_output=True,
+            text=True,
+            timeout=source.timeout_seconds + 60,
+            env=env,
+        )
+    finally:
+        transport.cleanup()

@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from ... import scheduler
 from ...config import get_settings
 from ...db import get_db
-from ...engine import rotation
+from ...engine import rotation, ssh
 from ...models import BackupRun, RunStatus, Source
 from ..deps import require_user, templates
 
@@ -136,6 +136,8 @@ def source_detail(
     snapshots = rotation.list_snapshots(root)
     last = runs[0] if runs else None
     state, label = _health(source, last)
+    pub = source.ssh_public_key
+    authorized_line = ssh.authorized_keys_line(pub) if pub else None
     used = _storage_used(source)
     dedup = None
     if used and last and last.total_bytes:
@@ -155,6 +157,8 @@ def source_detail(
             "state": state,
             "label": label,
             "last": last,
+            "public_key": pub,
+            "authorized_line": authorized_line,
             "filled": min(len(snapshots), source.retention),
             "total": source.retention,
         },

@@ -1,16 +1,16 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="center-wrap" style="max-width:620px">
+<div class="center-wrap" style="max-width:520px">
   <div class="brandblock">
     <div class="wordmark" style="justify-content:center;font-size:1.1rem;letter-spacing:0.22em"><span class="glyph"></span>CHRONOKEEP</div>
-    <div class="sub">First boot — let's set up the watch.</div>
+    <div class="sub">First boot — create the operator account.</div>
   </div>
 
   {% if error %}<div class="notice bad" style="margin-bottom:16px">{{ error }}</div>{% endif %}
 
-  <div class="panel" style="padding:24px;margin-bottom:16px">
-    <h3 style="margin:0 0 4px;font-weight:500">Operator account</h3>
-    <p class="hint" style="margin:0 0 18px">You'll sign in with this. An SSH key is generated automatically if one doesn't exist yet.</p>
+  <div class="panel" style="padding:24px">
+    <h3 style="margin:0 0 4px;font-weight:500">Administrator account</h3>
+    <p class="hint" style="margin:0 0 18px">You'll sign in with this. Each backup source gets its own SSH key, generated when you add it.</p>
     <form method="post" action="/setup" class="stack">
       <div class="field" style="margin:0">
         <label>Username</label>
@@ -23,18 +23,6 @@
       <p class="hint" style="margin:0">Minimum 10 characters.</p>
       <button class="btn btn-primary">Create &amp; sign in</button>
     </form>
-  </div>
-
-  <div class="panel" style="padding:24px">
-    <h3 style="margin:0 0 4px;font-weight:500">SSH key</h3>
-    <p class="hint" style="margin:0 0 18px">Generate the keypair now so you can authorise it on your sources before finishing.</p>
-    <div id="keybox">
-      {% if public_key %}
-        {% include "_pubkey.html" %}
-      {% else %}
-        <button class="btn" hx-post="/setup/genkey" hx-target="#keybox" hx-swap="innerHTML">Generate SSH key</button>
-      {% endif %}
-    </div>
   </div>
 </div>
 {% endblock %}

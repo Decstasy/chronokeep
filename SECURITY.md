@@ -27,9 +27,11 @@ fixes until the project stabilises.
   trigger backups and restores against your hosts. Put Chronokeep behind a
   TLS-terminating reverse proxy, set a strong `CHRONOKEEP_SECRET_KEY`, and set
   `CHRONOKEEP_COOKIE_SECURE=true`.
-- **SSH private keys** live in the `data/ssh/` volume (mode `600`). Treat that
-  volume as a secret. Prefer storing passwords / passphrases in **HashiCorp
-  Vault** via `vault://` references rather than inline in the database.
+- **Secrets at rest.** Per-host SSH private keys and passwords are stored
+  **Fernet-encrypted** in the database, keyed by `CHRONOKEEP_ENCRYPTION_KEY`
+  (falling back to `CHRONOKEEP_SECRET_KEY`). Keep that value safe and backed up —
+  it is the key to every stored secret, and losing it loses them. Private keys
+  are only materialised to a `0600` temp file for the duration of a run.
 - **Host keys** are pinned to `data/ssh/known_hosts` on first connect and
   verified thereafter — don't disable host-key checking.
 - **Least privilege on sources:** use a dedicated backup user with the hardened

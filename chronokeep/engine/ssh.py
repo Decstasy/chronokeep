@@ -1,72 +1,61 @@
-"""SSH key management and transport command construction."""
+"""SSH key generation and transport command construction.
 
+Keys are per-source: each source gets its own ed25519 keypair. The private key
+is stored **encrypted** in the database (never on disk persistently); it is
+materialised to a ``0600`` temp file only for the duration of a run and removed
+afterwards. The public key is kept in the clear — it's what the operator
+installs on the remote host.
+"""
 from __future__ import annotations
 
+import os
 import subprocess
+import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from .. import crypto
 from ..config import get_settings
-
-DEFAULT_KEY_NAME = "chronokeep"
-
-
-def _key_paths(name: str) -> tuple[Path, Path]:
-    ssh_dir = get_settings().ssh_dir
-    return ssh_dir / name, ssh_dir / f"{name}.pub"
+from ..models import AuthMethod
 
 
-def generate_keypair(name: str = DEFAULT_KEY_NAME, comment: str = "chronokeep") -> str:
-    """Generate an ed25519 keypair into the data dir. Returns the public key."""
-    get_settings().ensure_dirs()
-    priv_path, pub_path = _key_paths(name)
-
+def generate_keypair(comment: str = "chronokeep") -> tuple[str, str]:
+    """Generate an ed25519 keypair. Returns ``(private_openssh_pem, public_line)``."""
     key = Ed25519PrivateKey.generate()
-    priv_bytes = key.private_bytes(
+    private_pem = key.private_bytes(
         encoding=serialization.Encoding.PEM,
         format=serialization.PrivateFormat.OpenSSH,
         encryption_algorithm=serialization.NoEncryption(),
+    ).decode()
+    public_line = (
+        key.public_key()
+        .public_bytes(
+            encoding=serialization.Encoding.OpenSSH,
+            format=serialization.PublicFormat.OpenSSH,
+        )
+        .decode()
+        + f" {comment}"
     )
-    pub_bytes = key.public_key().public_bytes(
-        encoding=serialization.Encoding.OpenSSH,
-        format=serialization.PublicFormat.OpenSSH,
-    )
-    pub_text = pub_bytes.decode() + f" {comment}\n"
-
-    priv_path.write_bytes(priv_bytes)
-    priv_path.chmod(0o600)
-    pub_path.write_text(pub_text)
-    pub_path.chmod(0o644)
-    return pub_text.strip()
-
-
-def public_key(name: str = DEFAULT_KEY_NAME) -> str | None:
-    _, pub_path = _key_paths(name)
-    return pub_path.read_text().strip() if pub_path.exists() else None
-
-
-def private_key_path(name: str = DEFAULT_KEY_NAME) -> Path:
-    priv_path, _ = _key_paths(name)
-    return priv_path
-
-
-def key_exists(name: str = DEFAULT_KEY_NAME) -> bool:
-    return _key_paths(name)[0].exists()
+    return private_pem, public_line
 
 
 def authorized_keys_line(pub: str, *, restrict: bool = True) -> str:
-    """A locked-down authorized_keys line to paste on each source host.
+    """A locked-down ``authorized_keys`` line to paste on a source host.
 
     Uses ``restrict`` (disables pty/forwarding/etc). For maximum lockdown pair
-    this with ``rrsync -ro /`` via ``command=`` on the source, but that path is
-    host-specific so we keep the broadly-compatible restricted form here.
+    this with ``rrsync -ro /`` via a forced ``command=`` on the source, but that
+    path is host-specific so we keep the broadly-compatible restricted form here.
     """
     opts = "restrict" if restrict else "no-pty"
     return f"{opts} {pub}"
 
 
+# --------------------------------------------------------------------------- #
+# known_hosts pinning
+# --------------------------------------------------------------------------- #
 def scan_host_key(host: str, port: int = 22) -> str:
     """ssh-keyscan a host; returns known_hosts lines (for pinning on add)."""
     out = subprocess.run(
@@ -88,6 +77,7 @@ def pin_host_key(host: str, port: int = 22) -> bool:
     if not lines.strip():
         return False
     kh = known_hosts_path()
+    kh.parent.mkdir(parents=True, exist_ok=True)
     existing = kh.read_text() if kh.exists() else ""
     token = host if port == 22 else f"[{host}]:{port}"
     if token in existing:
@@ -98,14 +88,34 @@ def pin_host_key(host: str, port: int = 22) -> bool:
     return True
 
 
-def ssh_transport_command(*, port: int, key_name: str | None, use_agent: bool) -> str:
-    """Build the string passed to ``rsync -e``."""
-    parts = [
+# --------------------------------------------------------------------------- #
+# transport
+# --------------------------------------------------------------------------- #
+@dataclass
+class Transport:
+    """The ``ssh …`` string for ``rsync -e``, plus any decrypted password.
+
+    If a temp private-key file was written, :meth:`cleanup` removes it — always
+    call it in a ``finally``.
+    """
+
+    command: str
+    password: str | None = None
+    _keyfile: str | None = None
+
+    def cleanup(self) -> None:
+        if self._keyfile and os.path.exists(self._keyfile):
+            try:
+                os.unlink(self._keyfile)
+            except OSError:
+                pass
+
+
+def _base_opts(port: int) -> list[str]:
+    return [
         "ssh",
         "-p",
         str(port),
-        "-o",
-        "BatchMode=yes",
         "-o",
         "StrictHostKeyChecking=accept-new",
         "-o",
@@ -113,6 +123,47 @@ def ssh_transport_command(*, port: int, key_name: str | None, use_agent: bool) -
         "-o",
         "ConnectTimeout=15",
     ]
-    if key_name and not use_agent:
-        parts += ["-i", str(private_key_path(key_name)), "-o", "IdentitiesOnly=yes"]
-    return " ".join(parts)
+
+
+def build_transport(auth_method: AuthMethod, secret_enc: str | None, port: int) -> Transport:
+    """Construct the SSH transport for a source's auth method.
+
+    - **key**: decrypt the private key, write it to a ``0600`` temp file, use
+      ``-i``. Batch mode on (never prompts).
+    - **agent**: rely on a forwarded ssh-agent. Batch mode on.
+    - **password**: decrypt the password for ``sshpass``. Batch mode is **off**
+      and pubkey auth disabled, otherwise ssh would never accept a password.
+    """
+    opts = _base_opts(port)
+
+    if auth_method == AuthMethod.password:
+        password = crypto.decrypt(secret_enc) if secret_enc else None
+        opts += [
+            "-o",
+            "PreferredAuthentications=password",
+            "-o",
+            "PubkeyAuthentication=no",
+            "-o",
+            "NumberOfPasswordPrompts=1",
+        ]
+        return Transport(" ".join(opts), password=password)
+
+    if auth_method == AuthMethod.agent:
+        opts += ["-o", "BatchMode=yes"]
+        return Transport(" ".join(opts))
+
+    # key auth
+    opts += ["-o", "BatchMode=yes"]
+    keyfile: str | None = None
+    if secret_enc:
+        private_pem = crypto.decrypt(secret_enc)
+        if not private_pem.endswith("\n"):
+            private_pem += "\n"
+        ssh_dir = get_settings().ssh_dir
+        ssh_dir.mkdir(parents=True, exist_ok=True)
+        fd, keyfile = tempfile.mkstemp(prefix="key-", dir=str(ssh_dir))
+        os.write(fd, private_pem.encode())
+        os.close(fd)
+        os.chmod(keyfile, 0o600)
+        opts += ["-i", keyfile, "-o", "IdentitiesOnly=yes"]
+    return Transport(" ".join(opts), _keyfile=keyfile)

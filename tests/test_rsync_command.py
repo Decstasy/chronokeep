@@ -7,6 +7,8 @@ from pathlib import Path
 from chronokeep.engine.runner import build_rsync_command
 from chronokeep.models import AuthMethod, Source
 
+TRANSPORT = "ssh -p 22 -o BatchMode=yes"
+
 
 def _source(**over) -> Source:
     s = Source(
@@ -17,7 +19,6 @@ def _source(**over) -> Source:
         ssh_port=22,
         ssh_user="backup",
         auth_method=AuthMethod.key,
-        secret_ref=None,
         include_paths=["/etc", "/var/www"],
         exclude_patterns=[],
         one_file_system=False,
@@ -32,12 +33,13 @@ def _source(**over) -> Source:
     return s
 
 
-def test_key_mode_core_flags_and_paths(tmp_path):
-    argv, password = build_rsync_command(_source(), tmp_path / "snap", None)
-    assert password is None
+def test_core_flags_and_paths(tmp_path):
+    argv = build_rsync_command(_source(), tmp_path / "snap", None, TRANSPORT)
     assert argv[0] == "rsync"
     for flag in ("-a", "-R", "--delete", "--numeric-ids", "--stats"):
         assert flag in argv
+    # the transport string is handed straight to -e
+    assert argv[argv.index("-e") + 1] == TRANSPORT
     # include paths become remote args, in order, before the local target
     assert "backup@host.example.com:/etc" in argv
     assert "backup@host.example.com:/var/www" in argv
@@ -55,7 +57,7 @@ def test_link_dest_and_tuning_flags(tmp_path):
         exclude_patterns=["*.tmp", "cache/**"],
         extra_rsync_args=["--acls", "--xattrs"],
     )
-    argv, _ = build_rsync_command(src, tmp_path / "snap", link)
+    argv = build_rsync_command(src, tmp_path / "snap", link, TRANSPORT)
     i = argv.index("--link-dest")
     assert Path(argv[i + 1]) == link.resolve()
     assert "--one-file-system" in argv
@@ -64,17 +66,6 @@ def test_link_dest_and_tuning_flags(tmp_path):
     assert "--acls" in argv and "--xattrs" in argv
 
 
-def test_password_mode_wraps_with_sshpass(tmp_path):
-    src = _source(auth_method=AuthMethod.password, secret_ref="hunter2")
-    argv, password = build_rsync_command(src, tmp_path / "snap", None)
-    assert argv[0] == "sshpass"
-    assert argv[1] == "-e"
-    assert "rsync" in argv
-    assert password == "hunter2"
-
-
-def test_custom_port_in_transport(tmp_path):
-    src = _source(ssh_port=2200)
-    argv, _ = build_rsync_command(src, tmp_path / "snap", None)
-    transport = argv[argv.index("-e") + 1]
-    assert "-p 2200" in transport
+def test_transport_is_passed_through_verbatim(tmp_path):
+    argv = build_rsync_command(_source(), tmp_path / "snap", None, "ssh -p 2200 -i /tmp/k")
+    assert argv[argv.index("-e") + 1] == "ssh -p 2200 -i /tmp/k"

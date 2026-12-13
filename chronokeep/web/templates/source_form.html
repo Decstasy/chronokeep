@@ -23,17 +23,31 @@
           <label>Auth method</label>
           <select name="auth_method" data-auth-select>
             {% set am = s.auth_method.value if s else 'key' %}
-            <option value="key" {{ 'selected' if am == 'key' }}>Managed SSH key</option>
+            <option value="key" {{ 'selected' if am == 'key' }}>Dedicated SSH key (generated)</option>
             <option value="agent" {{ 'selected' if am == 'agent' }}>ssh-agent (forwarded)</option>
-            <option value="password" {{ 'selected' if am == 'password' }}>Password (legacy)</option>
+            <option value="password" {{ 'selected' if am == 'password' }}>Password</option>
           </select>
         </div>
       </div>
-      <div class="field" style="margin-bottom:0" data-secret-field>
-        <label>Key name or secret reference</label>
-        <input name="secret_ref" class="mono" value="{{ s.secret_ref or '' if s else '' }}" placeholder="vault://secret/chronokeep/acme#password">
-        <p class="hint" data-auth-note="key">Blank uses the default managed key. Or name an alternate key / a <span class="mono">vault://</span> ref.</p>
-        <p class="hint" data-auth-note="password" hidden>Inline password, or a <span class="mono">vault://path#field</span> reference (recommended).</p>
+
+      <div data-auth-show="key" {{ 'hidden' if am != 'key' }}>
+        <div class="notice warn" style="margin-bottom:0">
+          A dedicated SSH key is generated for this host and stored encrypted. After saving, the source page shows the public key to install on the remote.
+        </div>
+        {% if s and s.ssh_public_key %}
+        <label class="check" style="margin-top:12px"><input type="checkbox" name="regenerate_key"> Regenerate this host's key (invalidates the current one on the remote)</label>
+        {% endif %}
+      </div>
+
+      <div class="field" style="margin-bottom:0" data-auth-show="password" {{ 'hidden' if am != 'password' }}>
+        <label>Password</label>
+        <input name="ssh_password" type="password" autocomplete="new-password"
+               placeholder="{{ '•••••• (unchanged)' if s and s.auth_method.value == 'password' and s.secret_enc else '' }}">
+        <p class="hint">Stored encrypted at rest.{% if s %} Leave blank to keep the current password.{% endif %} Requires <span class="mono">sshpass</span> on the Chronokeep host.</p>
+      </div>
+
+      <div data-auth-show="agent" {{ 'hidden' if am != 'agent' }}>
+        <p class="hint" style="margin:0">Uses the ssh-agent forwarded to the Chronokeep process. Nothing is stored.</p>
       </div>
     </section>
 

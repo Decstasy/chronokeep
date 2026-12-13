@@ -29,10 +29,11 @@ more than one.
   count per source; APScheduler runs them.
 - ↩️ **Guided restore** — browse any snapshot and push files back to any host;
   dry-run by default.
-- 🔐 **Pluggable auth** — local Argon2 users, LDAP, and HashiCorp **Vault** for
-  secrets (`vault://…` references).
-- 🔑 **Setup mode** — generates an SSH key and the hardened `authorized_keys`
-  line to paste on your sources.
+- 🔐 **Pluggable auth** — local Argon2 users and LDAP.
+- 🔑 **Per-host SSH keys, encrypted at rest** — each source gets its own
+  generated ed25519 keypair; private keys and passwords are stored
+  Fernet-encrypted, and the source page shows the exact `authorized_keys` line
+  to install on that host.
 - 📦 **One container, no build step, offline** — FastAPI + htmx + a hand-written
   stylesheet; fonts and htmx are vendored.
 
@@ -50,11 +51,11 @@ docker compose up -d --build
 Open <http://localhost:8080>. On first run you're taken to **Setup**:
 
 1. Create the administrator account.
-2. Generate the SSH key and copy the shown public key / hardened
-   `authorized_keys` line onto each server you want to back up.
+2. **Add source** — fill in host / paths / retention / schedule. A dedicated SSH
+   key is generated for that host; its source page then shows the public key and
+   hardened `authorized_keys` line to install on the remote.
 
-Then **Add source**, fill in host / paths / retention / schedule, hit **Test
-SSH & pin host key**, and **Run now**.
+Hit **Test SSH & pin host key**, then **Run now**.
 
 > The backup storage volume must live on a filesystem that supports hard links
 > (ext4, xfs, btrfs, zfs — not most network/overlay mounts).
@@ -142,10 +143,17 @@ optional `--delete` makes the restore an exact mirror.
 - **LDAP** — set `CHRONOKEEP_AUTH_BACKENDS=local,ldap` and the `LDAP_*` vars.
   Users are provisioned on first login; membership of `LDAP_ADMIN_GROUP` grants
   admin.
-- **HashiCorp Vault** — any secret field (SSH key passphrase, host password,
-  LDAP bind password) may be a reference `vault://<mount>/<path>#<field>`,
-  resolved at use time via the KV v2 engine. Nothing sensitive is stored in the
-  database.
+- **Per-host SSH keys** — choosing key auth generates a dedicated ed25519
+  keypair for that source. The public key is shown on the source page (install
+  it on the remote); the private key is stored **encrypted** and only
+  materialised to a `0600` temp file for the duration of a run.
+- **Password auth** — supported for legacy hosts (requires `sshpass` on the
+  Chronokeep host). Passwords are stored **encrypted at rest**.
+- **Encryption at rest** — secrets are Fernet-encrypted with a key derived from
+  `CHRONOKEEP_ENCRYPTION_KEY` (falls back to `CHRONOKEEP_SECRET_KEY`). Set a
+  stable value and keep it safe — changing it makes stored secrets unrecoverable.
+- **HashiCorp Vault** — the LDAP bind password may be a `vault://…` reference;
+  broader Vault-backed source secrets are planned.
 
 See `.env.example` for every setting.
 

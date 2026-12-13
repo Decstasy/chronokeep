@@ -12,8 +12,7 @@ from sqlalchemy import select
 
 from ..config import get_settings
 from ..db import session_scope
-from ..models import AuthMethod, BackupRun, RunStatus, RunTrigger, Source
-from ..secrets import resolve_secret
+from ..models import BackupRun, RunStatus, RunTrigger, Source
 from . import rotation, ssh
 
 # rsync exit codes that mean "done, but some files had issues" vs hard failure.
@@ -33,18 +32,9 @@ def _dest_root(source: Source) -> Path:
 
 
 def build_rsync_command(
-    source: Source, target: Path, link_dest: Path | None
-) -> tuple[list[str], str | None]:
-    """Return (argv, password_or_None). Password is used via env for sshpass."""
-    use_agent = source.auth_method == AuthMethod.agent
-    key_name = None if use_agent else (source.secret_ref or ssh.DEFAULT_KEY_NAME)
-    if source.auth_method == AuthMethod.key and ":" in (source.secret_ref or ""):
-        key_name = ssh.DEFAULT_KEY_NAME  # secret_ref was a vault ref, not a key name
-
-    transport = ssh.ssh_transport_command(
-        port=source.ssh_port, key_name=key_name, use_agent=use_agent
-    )
-
+    source: Source, target: Path, link_dest: Path | None, transport: str
+) -> list[str]:
+    """Assemble the rsync argv. ``transport`` is the ``ssh …`` string for -e."""
     argv: list[str] = [
         "rsync",
         "-a",  # archive: perms, times, symlinks, devices, owners
@@ -71,12 +61,7 @@ def build_rsync_command(
     for path in source.include_paths or []:
         argv.append(f"{remote}:{path}")
     argv.append(str(target) + "/")
-
-    password = None
-    if source.auth_method == AuthMethod.password:
-        password = resolve_secret(source.secret_ref)
-        argv = ["sshpass", "-e", *argv]
-    return argv, password
+    return argv
 
 
 def run_backup(source_id: int, trigger: RunTrigger = RunTrigger.scheduled) -> int:
@@ -105,6 +90,7 @@ def run_backup(source_id: int, trigger: RunTrigger = RunTrigger.scheduled) -> in
     exit_code = None
     stats: dict[str, int] = {}
     plan = None
+    transport = None
     try:
         _run_hook(cfg.pre_hook, log_parts, "pre")
 
@@ -124,10 +110,13 @@ def run_backup(source_id: int, trigger: RunTrigger = RunTrigger.scheduled) -> in
             run.link_dest_name = plan.link_dest
             run.recycled_from = plan.recycle_from
 
-        argv, password = build_rsync_command(cfg_source_proxy(cfg), target, link)
+        transport = ssh.build_transport(cfg.auth_method, cfg.secret_enc, cfg.ssh_port)
+        argv = build_rsync_command(cfg_source_proxy(cfg), target, link, transport.command)
+        if transport.password:
+            argv = ["sshpass", "-e", *argv]
         log_parts.append("[rsync] " + " ".join(shlex.quote(a) for a in argv))
 
-        env = {"SSHPASS": password} if password else None
+        env = {"SSHPASS": transport.password} if transport.password else None
         proc = subprocess.run(
             argv,
             capture_output=True,
@@ -160,6 +149,8 @@ def run_backup(source_id: int, trigger: RunTrigger = RunTrigger.scheduled) -> in
         log_parts.append(f"[error] {exc!r}")
         status = RunStatus.failed
     finally:
+        if transport is not None:
+            transport.cleanup()  # remove the transient private-key file
         with session_scope() as db:
             run = db.get(BackupRun, run_id)
             run.status = status
@@ -224,7 +215,7 @@ class _Snap:
         "ssh_port",
         "ssh_user",
         "auth_method",
-        "secret_ref",
+        "secret_enc",
         "include_paths",
         "exclude_patterns",
         "one_file_system",

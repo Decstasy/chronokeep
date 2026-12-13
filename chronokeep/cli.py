@@ -28,13 +28,18 @@ def init():
 
 
 @app.command()
-def genkey(name: str = "chronokeep"):
-    """Generate the managed SSH keypair and print the public key."""
+def genkey():
+    """Generate a throwaway ed25519 keypair and print it (for manual setups).
+
+    Sources normally get their own key automatically when you add them; this is
+    just a convenience for ad-hoc use.
+    """
     from .engine import ssh
 
-    pub = ssh.generate_keypair(name)
-    typer.echo(pub)
-    typer.echo("\nHardened authorized_keys line:\n" + ssh.authorized_keys_line(pub))
+    private_pem, public_line = ssh.generate_keypair()
+    typer.echo("# private key (OpenSSH):\n" + private_pem)
+    typer.echo("# public key:\n" + public_line)
+    typer.echo("\n# hardened authorized_keys line:\n" + ssh.authorized_keys_line(public_line))
 
 
 @app.command("create-admin")

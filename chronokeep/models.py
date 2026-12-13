@@ -67,7 +67,12 @@ class Source(Base):
     ssh_port: Mapped[int] = mapped_column(Integer, default=22)
     ssh_user: Mapped[str] = mapped_column(String(128), default="root")
     auth_method: Mapped[AuthMethod] = mapped_column(Enum(AuthMethod), default=AuthMethod.key)
-    # vault:// ref or plaintext (for password method); keys live on disk by name
+    # Fernet-encrypted secret: the dedicated SSH private key (key auth) or the
+    # password (password auth). Never stored in the clear.
+    secret_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # This host's SSH public key — safe to display; what the operator installs.
+    ssh_public_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Reserved for a future Vault reference (left for later).
     secret_ref: Mapped[str | None] = mapped_column(String(512), nullable=True)
 
     # --- what to back up ---

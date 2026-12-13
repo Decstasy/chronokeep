@@ -7,8 +7,10 @@ services:
     ports:
       - "8080:8080"
     environment:
-      # Generate a strong value: `openssl rand -hex 32`
+      # Generate strong values: `openssl rand -hex 32`
       CHRONOKEEP_SECRET_KEY: "change-me-openssl-rand-hex-32"
+      # Encrypts stored SSH keys/passwords. Keep it stable + backed up.
+      CHRONOKEEP_ENCRYPTION_KEY: "change-me-too-openssl-rand-hex-32"
       CHRONOKEEP_COOKIE_SECURE: "false"   # set true when behind HTTPS
       CHRONOKEEP_AUTH_BACKENDS: "local"   # e.g. "local,ldap"
       # --- LDAP (optional) ---

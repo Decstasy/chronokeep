@@ -45,6 +45,22 @@
   </div>
 </div>
 
+{% if source.auth_method.value == 'key' and public_key %}
+<div class="panel" style="margin-top:16px;padding:20px 22px">
+  <h2 class="sect" style="margin-top:0">Configure on the remote host</h2>
+  <p class="hint" style="margin:-4px 0 14px">
+    Add this to <span class="mono">~/.ssh/authorized_keys</span> of
+    <span class="mono">{{ source.ssh_user }}</span> on
+    <span class="mono">{{ source.ssh_host }}</span>. Chronokeep connects with a key dedicated to this source.
+  </p>
+  {% include "_pubkey.html" %}
+</div>
+{% elif source.auth_method.value == 'password' %}
+<div class="panel" style="margin-top:16px;padding:16px 22px">
+  <p class="hint" style="margin:0">Authenticates as <span class="mono">{{ source.ssh_user }}@{{ source.ssh_host }}</span> with a stored password (encrypted at rest). Nothing to configure on the remote host.</p>
+</div>
+{% endif %}
+
 <div class="grid2" style="margin-top:34px;align-items:start">
   <div>
     <h2 class="sect" style="margin-top:0">Connectivity</h2>

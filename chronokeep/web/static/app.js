@@ -1,14 +1,14 @@
 // Chronokeep — tiny progressive-enhancement helpers (no framework).
 
-// Show/hide the secret field based on the chosen auth method.
+// Show only the blocks relevant to the chosen auth method.
+// Each block declares which methods it belongs to: data-auth-show="key,agent".
 function syncAuthField() {
   var sel = document.querySelector("[data-auth-select]");
-  var box = document.querySelector("[data-secret-field]");
-  if (!sel || !box) return;
-  var isAgent = sel.value === "agent";
-  box.style.display = isAgent ? "none" : "";
-  document.querySelectorAll("[data-auth-note]").forEach(function (el) {
-    el.hidden = el.getAttribute("data-auth-note") !== sel.value;
+  if (!sel) return;
+  var current = sel.value;
+  document.querySelectorAll("[data-auth-show]").forEach(function (el) {
+    var allowed = el.getAttribute("data-auth-show").split(",");
+    el.hidden = allowed.indexOf(current) === -1;
   });
 }
 

@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
-from ... import scheduler
+from ... import crypto, scheduler
 from ...db import get_db
 from ...engine import ssh
 from ...models import AuthMethod, Source
@@ -26,6 +26,28 @@ def _lines(text: str) -> list[str]:
     return [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
 
 
+def _apply_auth(source: Source, auth: AuthMethod, form: dict) -> None:
+    """Set up the (encrypted) secret material for the chosen auth method."""
+    if auth == AuthMethod.key:
+        # Generate a dedicated keypair on first use or on explicit regenerate.
+        if form.get("regenerate_key") == "on" or not source.ssh_public_key:
+            private_pem, public_line = ssh.generate_keypair(comment=source.slug or "chronokeep")
+            source.ssh_public_key = public_line
+            source.secret_enc = crypto.encrypt(private_pem)
+    elif auth == AuthMethod.password:
+        had_key = source.ssh_public_key is not None
+        source.ssh_public_key = None
+        new_pw = (form.get("ssh_password") or "").strip()
+        if new_pw:
+            source.secret_enc = crypto.encrypt(new_pw)
+        elif had_key:
+            source.secret_enc = None  # was key auth — drop the stale private key
+        # otherwise keep the existing encrypted password (edit without change)
+    else:  # agent — nothing stored
+        source.ssh_public_key = None
+        source.secret_enc = None
+
+
 def _apply_form(source: Source, form: dict) -> None:
     source.name = form["name"].strip()
     if not source.slug:
@@ -36,7 +58,7 @@ def _apply_form(source: Source, form: dict) -> None:
     source.ssh_port = int(form.get("ssh_port") or 22)
     source.ssh_user = (form.get("ssh_user") or "root").strip()
     source.auth_method = AuthMethod(form.get("auth_method") or "key")
-    source.secret_ref = (form.get("secret_ref") or "").strip() or None
+    _apply_auth(source, source.auth_method, form)
     source.include_paths = _lines(form.get("include_paths", ""))
     source.exclude_patterns = _lines(form.get("exclude_patterns", ""))
     source.one_file_system = form.get("one_file_system") == "on"
@@ -134,23 +156,25 @@ def test_source(
     source = db.get(Source, source_id)
     if source is None:
         return HTMLResponse("Not found", status_code=404)
+    import os
     import subprocess
 
     pinned = ssh.pin_host_key(source.ssh_host, source.ssh_port)
-    transport = ssh.ssh_transport_command(
-        port=source.ssh_port,
-        key_name=None
-        if source.auth_method == AuthMethod.agent
-        else (source.secret_ref or ssh.DEFAULT_KEY_NAME),
-        use_agent=source.auth_method == AuthMethod.agent,
-    )
-    cmd = [*transport.split(), f"{source.ssh_user}@{source.ssh_host}", "echo", "chronokeep-ok"]
+    transport = ssh.build_transport(source.auth_method, source.secret_enc, source.ssh_port)
+    cmd = [*transport.command.split(), f"{source.ssh_user}@{source.ssh_host}", "echo", "chronokeep-ok"]
+    if transport.password:
+        cmd = ["sshpass", "-e", *cmd]
+    env = dict(os.environ)
+    if transport.password:
+        env["SSHPASS"] = transport.password
     try:
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=25)
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=25, env=env)
         ok = res.returncode == 0 and "chronokeep-ok" in res.stdout
         detail = res.stdout + res.stderr
     except Exception as exc:  # noqa: BLE001
         ok, detail = False, repr(exc)
+    finally:
+        transport.cleanup()
     return templates.TemplateResponse(
         request,
         "_test_result.html",

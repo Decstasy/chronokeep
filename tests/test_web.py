@@ -71,6 +71,9 @@ def test_full_admin_flow(client):
     assert r.status_code == 200
     assert "Acme Web" in r.text
     assert "web.acme.test" in r.text
+    # a dedicated per-host key was generated and the operator can see what to install
+    assert "Configure on the remote host" in r.text
+    assert "ssh-ed25519" in r.text
 
     # 5. edit form renders, and it shows up on the dashboard
     assert client.get(f"/sources/{sid}/edit").status_code == 200

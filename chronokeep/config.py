@@ -30,6 +30,12 @@ class Settings(BaseSettings):
     session_max_age: int = 60 * 60 * 12  # 12h
     cookie_secure: bool = False  # set True behind HTTPS
 
+    # --- Secret encryption --------------------------------------------------
+    # Dedicated key for encrypting secrets at rest (SSH private keys, passwords).
+    # Falls back to secret_key if unset. Changing it makes already-stored
+    # secrets unrecoverable — set a stable value and keep it safe.
+    encryption_key: str | None = None
+
     # --- Auth backends ------------------------------------------------------
     # local | ldap  (local is always available for the bootstrap admin)
     auth_backends: str = "local"
