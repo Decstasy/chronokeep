@@ -67,17 +67,24 @@ def restore_run(
     source = db.get(Source, source_id)
     if source is None:
         return HTMLResponse("Not found", status_code=404)
-    res = restore_engine.restore_to_host(
-        source,
-        snapshot,
-        subpath,
-        dest_host,
-        dest_user,
-        dest_path,
-        port=port,
-        delete=(delete == "on"),
-        dry_run=(dry_run == "on"),
-    )
+    try:
+        res = restore_engine.restore_to_host(
+            source,
+            snapshot,
+            subpath,
+            dest_host,
+            dest_user,
+            dest_path,
+            port=port,
+            delete=(delete == "on"),
+            dry_run=(dry_run == "on"),
+        )
+    except ValueError as exc:
+        return templates.TemplateResponse(
+            request,
+            "_restore_result.html",
+            {"request": request, "ok": False, "dry_run": dry_run == "on", "output": str(exc)},
+        )
     return templates.TemplateResponse(
         request,
         "_restore_result.html",

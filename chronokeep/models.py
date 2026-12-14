@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
     Boolean,
     DateTime,
     Enum,
@@ -87,6 +88,10 @@ class Source(Base):
     # --- where / retention / schedule ---
     dest_subdir: Mapped[str] = mapped_column(String(256))  # relative to storage_dir
     retention: Mapped[int] = mapped_column(Integer, default=7)  # snapshots to keep
+    # On-disk bytes of this source's whole snapshot chain (hardlinks counted once),
+    # cached at the end of each run — snapshots are immutable between runs, so it
+    # stays exact until the next one. Avoids walking the tree per dashboard load.
+    storage_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     schedule_cron: Mapped[str] = mapped_column(String(128), default="0 2 * * *")
 
     # --- advanced / tuning ---

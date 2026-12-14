@@ -170,6 +170,55 @@ h2.sect::first-letter { text-transform: uppercase; }
 .fleet-id .name { font-size: var(--t-md); font-weight: 500; display: flex; align-items: center; gap: 10px; }
 .fleet-id .host { font-family: var(--mono); font-size: var(--t-xs); color: var(--faint); }
 .fleet-ribbon { grid-column: 1 / -1; }
+
+/* ---------- fleet summary bar + controls (scales to hundreds) ---- */
+.fleet-bar {
+  display: flex; flex-wrap: wrap; gap: 16px 28px;
+  align-items: center; justify-content: space-between; padding: 15px 20px;
+}
+.fleet-totals { display: flex; gap: 28px; }
+.fleet-totals .tot { display: flex; flex-direction: column; gap: 2px; font-size: var(--t-lg); font-weight: 500; }
+.fleet-totals .tot .lab { font-size: var(--t-xs); color: var(--faint); font-weight: 400; letter-spacing: 0.04em; }
+.fleet-totals .muted { color: var(--muted); font-weight: 400; font-size: var(--t-sm); }
+.fleet-totals b.warn { color: var(--fail); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 11px; border-radius: 999px; font-size: var(--t-sm);
+  color: var(--muted); border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--s, var(--idle)) 8%, transparent);
+  cursor: pointer; transition: border-color .12s, background .12s, color .12s;
+}
+.chip b { color: var(--s, var(--idle)); font-variant-numeric: tabular-nums; }
+.chip:hover { border-color: color-mix(in srgb, var(--s, var(--idle)) 50%, var(--line)); }
+.chip.on { border-color: var(--s, var(--idle)); background: color-mix(in srgb, var(--s, var(--idle)) 16%, transparent); color: var(--text); }
+.chip.zero { opacity: 0.45; }
+
+.fleet-tools { display: flex; align-items: center; gap: 18px; margin-top: 14px; flex-wrap: wrap; }
+.fleet-tools [data-fleet-search] { flex: 1 1 260px; max-width: 440px; }
+.sorts { display: flex; align-items: center; gap: 12px; font-size: var(--t-sm); }
+.sortbtn { color: var(--muted); }
+.sortbtn:hover { color: var(--text); }
+.sortbtn.on { color: var(--brass-2); border-bottom: 1px solid var(--brass-2); padding-bottom: 1px; }
+
+/* ---------- focusable info tooltip (hover + keyboard) ----------- */
+.tip {
+  position: relative; display: inline-flex; width: 15px; height: 15px;
+  align-items: center; justify-content: center; vertical-align: middle;
+  border-radius: 50%; font-size: 10px; line-height: 1;
+  color: var(--muted); border: 1px solid var(--line); cursor: help; outline: none;
+}
+.tip:hover, .tip:focus-visible { color: var(--text); border-color: var(--muted); }
+.tip::after {
+  content: attr(data-tip);
+  position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%);
+  width: 260px; padding: 9px 11px; border-radius: 7px; z-index: 40;
+  background: var(--panel-2); border: 1px solid var(--line); box-shadow: 0 8px 24px -8px #000;
+  color: var(--muted); font-size: var(--t-xs); line-height: 1.5; text-align: left;
+  font-weight: 400; white-space: normal;
+  opacity: 0; visibility: hidden; transition: opacity .12s;
+}
+.tip:hover::after, .tip:focus-visible::after { opacity: 1; visibility: visible; }
 .fleet-right { text-align: right; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
 .kv { font-size: var(--t-xs); color: var(--faint); }
 .kv b { color: var(--muted); font-weight: 500; font-family: var(--mono); }
@@ -217,7 +266,7 @@ table.log td.mono { color: var(--muted); }
 /* ---------- forms ------------------------------------------- */
 .field { margin-bottom: 16px; }
 .field > label, .flabel { display: block; font-size: var(--t-sm); color: var(--muted); margin-bottom: 6px; }
-input[type=text], input[type=password], input[type=number], input:not([type]), select, textarea {
+input[type=text], input[type=password], input[type=number], input[type=search], input:not([type]), select, textarea {
   width: 100%; background: var(--ink-2); color: var(--text);
   border: 1px solid var(--line-2); border-radius: 7px; padding: 9px 12px;
   font-family: var(--sans); font-size: var(--t-base); outline: none;

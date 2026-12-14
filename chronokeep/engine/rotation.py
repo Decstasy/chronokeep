@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import os
 import re
+import subprocess
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -52,6 +53,49 @@ def list_snapshots(dest_root: Path) -> list[str]:
         return []
     names = [p.name for p in dest_root.iterdir() if p.is_dir() and SNAPSHOT_RE.match(p.name)]
     return sorted(names, reverse=True)
+
+
+def disk_usage(path: Path) -> int | None:
+    """Real on-disk bytes under ``path``, counting each hard-linked inode once.
+
+    Uses ``du -sb`` (fast, inode-aware) and parses the number even when ``du``
+    exits non-zero on an unreadable entry (it still prints a running total).
+    Falls back to a Python inode-dedup walk if ``du`` isn't usable. ``None`` when
+    the path is absent or nothing could be measured.
+    """
+    if not path.exists():
+        return None
+    try:
+        proc = subprocess.run(
+            ["du", "-sb", "--", str(path)],
+            capture_output=True,
+            text=True,
+            timeout=600,
+        )
+        # du prints "<bytes>\t<path>"; trust the number regardless of exit code.
+        first = proc.stdout.split("\t", 1)[0].strip() if proc.stdout else ""
+        if first.isdigit():
+            return int(first)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return _disk_usage_py(path)
+
+
+def _disk_usage_py(path: Path) -> int | None:
+    total = 0
+    seen: set[int] = set()
+    found = False
+    for p in path.rglob("*"):
+        try:
+            st = p.lstat()
+        except OSError:
+            continue
+        found = True
+        if st.st_ino in seen:  # count each inode once — reflects real hardlink usage
+            continue
+        seen.add(st.st_ino)
+        total += st.st_size
+    return total if found else 0
 
 
 def is_complete(path: Path) -> bool:

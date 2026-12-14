@@ -262,6 +262,16 @@ def run_backup(source_id: int, trigger: RunTrigger = RunTrigger.scheduled) -> in
                 _prune_run_logs(db, source_id, appsettings.log_keep_for(cfg.retention), live)
         except Exception:  # noqa: BLE001
             pass
+        # Refresh the cached on-disk size (the chain changed). Separate try/session
+        # for the same reason — a slow/failing du must not disturb the status write.
+        try:
+            used = rotation.disk_usage(dest_root)
+            with session_scope() as db:
+                src = db.get(Source, source_id)
+                if src is not None:
+                    src.storage_bytes = used
+        except Exception:  # noqa: BLE001
+            pass
     return run_id
 
 

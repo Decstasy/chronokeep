@@ -155,6 +155,9 @@ def row(s, lr, nxt, snaps, state, label, running):
         "running": running,
         "filled": min(snaps, s.retention),
         "total": s.retention,
+        "used": (lr.total_bytes if lr else None),
+        "ok_ts": now,
+        "ok_epoch": int(now.timestamp()),
     }
 
 
@@ -247,7 +250,9 @@ pages = {
         rows=rows,
         recent=recent,
         active="dashboard",
-        fleet_sum={"fresh": 1, "run": 1, "warn": 0, "fail": 1},
+        fleet_sum={"fresh": 1, "run": 1, "warn": 0, "fail": 1, "idle": 0},
+        total_used=5_800_000_000,
+        disk={"free": 812_000_000_000, "total": 1_000_000_000_000},
     ),
     "source_detail.html": dict(
         user=user,

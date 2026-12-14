@@ -21,14 +21,14 @@
           {% if e.is_dir %}
           <a href="?snapshot={{ snapshot }}&path={{ e.path }}" class="ent">
             <span>▸ {{ e.name }}/</span>
-            <button type="button" class="links" style="background:none;border:0;cursor:pointer;color:var(--brass-2)"
-                    onclick="event.preventDefault();document.getElementById('subpath').value='{{ e.path }}'">select</button>
+            <button type="button" class="links picksel" data-path="{{ e.path }}"
+                    style="background:none;border:0;cursor:pointer;color:var(--brass-2)">select</button>
           </a>
           {% else %}
           <div class="ent">
             <span style="min-width:0;overflow:hidden;text-overflow:ellipsis">· {{ e.name }} <span class="links">{{ e.links }} link{{ '' if e.links == 1 else 's' }}</span></span>
-            <button type="button" class="links" style="background:none;border:0;cursor:pointer;color:var(--brass-2)"
-                    onclick="document.getElementById('subpath').value='{{ e.path }}'">select</button>
+            <button type="button" class="links picksel" data-path="{{ e.path }}"
+                    style="background:none;border:0;cursor:pointer;color:var(--brass-2)">select</button>
           </div>
           {% endif %}
         {% else %}
@@ -46,17 +46,23 @@
       <div class="field">
         <label>Source subpath in snapshot</label>
         <input id="subpath" name="subpath" class="mono" value="{{ path }}" placeholder="(whole snapshot)">
-        <p class="hint">Hit “select” in the browser to fill this.</p>
+        <p class="hint">Hit “select” in the browser to fill this and the destination.</p>
       </div>
       <div class="grid3">
         <div class="field" style="grid-column:span 2;margin-bottom:0"><label>Dest host</label><input name="dest_host" value="{{ source.ssh_host }}"></div>
         <div class="field" style="margin-bottom:0"><label>Port</label><input name="port" type="number" value="{{ source.ssh_port }}"></div>
       </div>
       <div class="field"><label>Dest user</label><input name="dest_user" value="{{ source.ssh_user }}"></div>
-      <div class="field"><label>Dest path</label><input name="dest_path" class="mono" placeholder="/restore/target" required></div>
+      <div class="field">
+        <label>Dest path</label>
+        <input id="dest_path" name="dest_path" class="mono" value="{{ '/' + path if path else '' }}" placeholder="/restore/target" required>
+        <p class="hint">Where files land on the destination host. Defaults to their original absolute location — change it to a staging dir to avoid overwriting live data.</p>
+      </div>
       <div style="display:flex;gap:22px;margin:4px 0 16px">
         <label class="check"><input type="checkbox" name="dry_run" checked> Dry run</label>
-        <label class="check"><input type="checkbox" name="delete"> <span style="color:var(--fail)">--delete</span> mirror</label>
+        <label class="check"><input type="checkbox" name="delete"> <span style="color:var(--fail)">--delete</span> mirror
+          <span class="tip" tabindex="0" role="note" data-tip="Removes anything at the destination that isn't in the restored set, making the target an exact copy of the snapshot path. Dangerous — leave off to only add and overwrite. Never allowed with an empty or '/' destination.">ⓘ</span>
+        </label>
       </div>
       <button class="btn btn-primary">Run restore</button>
       <span id="restorespin" class="htmx-indicator mono" style="color:var(--faint);margin-left:10px;font-size:var(--t-xs)">running…</span>

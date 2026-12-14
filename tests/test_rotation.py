@@ -169,3 +169,29 @@ def test_aborted_snapshot_slot_is_reclaimed(tmp_path):
     assert len(snaps) == 3  # retention respected, dead dir didn't permanently cost a slot
     assert all(rotation.is_complete(dest / s) for s in snaps)  # nothing unmarked survives
     assert "2026-02-04T000000" not in snaps  # the dead dir was reclaimed
+
+
+def test_disk_usage_counts_hardlinked_inode_once(tmp_path):
+    root = tmp_path / "chain"
+    root.mkdir()
+    big = b"x" * 100_000
+    (root / "a").write_bytes(big)
+    # a hard link to the same inode must not double-count
+    os.link(root / "a", root / "b")
+    used = rotation.disk_usage(root)
+    # one 100k inode (+ small dir overhead), not two
+    assert used is not None
+    assert 90_000 <= used < 150_000
+
+
+def test_disk_usage_none_for_missing_path(tmp_path):
+    assert rotation.disk_usage(tmp_path / "nope") is None
+
+
+def test_disk_usage_py_fallback_counts_once(tmp_path):
+    root = tmp_path / "c2"
+    root.mkdir()
+    (root / "a").write_bytes(b"y" * 50_000)
+    os.link(root / "a", root / "b")
+    used = rotation._disk_usage_py(root)
+    assert 40_000 <= used < 80_000

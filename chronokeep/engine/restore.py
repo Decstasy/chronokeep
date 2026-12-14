@@ -46,6 +46,45 @@ def browse(source: Source, snapshot: str, subpath: str = "") -> list[Entry]:
     return entries
 
 
+def _guard_destination(dest_path: str, *, delete: bool) -> None:
+    """Refuse a mirror-delete onto an empty or root destination.
+
+    A direct POST can bypass the form, so this must live on the server: with
+    ``--delete`` and dest ``/`` (or empty), rsync would wipe everything on the
+    target that isn't in the restored set.
+    """
+    norm = (dest_path or "").strip()
+    if delete and norm.rstrip("/") == "":  # '' or '/' (and '//' etc.)
+        raise ValueError(
+            "Refusing --delete restore to the filesystem root. "
+            "Choose a specific destination directory."
+        )
+
+
+def build_restore_argv(
+    src: Path,
+    dest: str,
+    transport_command: str,
+    *,
+    delete: bool = False,
+    dry_run: bool = False,
+) -> list[str]:
+    """Assemble the restore rsync argv.
+
+    The trailing slash (copy *contents* of src) is added only for a directory;
+    a single file must be sent as-is or rsync errors on ``file/``.
+    """
+    argv = ["rsync", "-a", "--numeric-ids", "-e", transport_command]
+    if dry_run:
+        argv += ["-n", "-v"]
+    if delete:
+        argv.append("--delete")
+    src_arg = str(src) + "/" if src.is_dir() else str(src)
+    argv.append(src_arg)
+    argv.append(dest)
+    return argv
+
+
 def restore_to_host(
     source: Source,
     snapshot: str,
@@ -64,20 +103,17 @@ def restore_to_host(
     if base not in src.parents and src != base:
         raise ValueError("path escapes snapshot root")
 
+    _guard_destination(dest_path, delete=delete)
+
     from .. import appsettings
 
     transport = ssh.build_transport(
         source.auth_method, source.secret_enc, port, appsettings.effective_ssh_options(source)
     )
 
-    argv = ["rsync", "-a", "--numeric-ids", "-e", transport.command]
-    if dry_run:
-        argv += ["-n", "-v"]
-    if delete:
-        argv.append("--delete")
-    # trailing slash: copy the *contents* of src into dest_path
-    argv.append(str(src) + "/")
-    argv.append(f"{dest_user}@{dest_host}:{dest_path}")
+    argv = build_restore_argv(
+        src, f"{dest_user}@{dest_host}:{dest_path}", transport.command, delete=delete, dry_run=dry_run
+    )
     if transport.password:
         argv = ["sshpass", "-e", *argv]
 

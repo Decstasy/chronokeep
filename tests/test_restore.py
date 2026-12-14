@@ -71,3 +71,39 @@ def test_snapshot_root_rejects_escape(populated):
     source, _ = populated
     with pytest.raises(ValueError):
         restore.snapshot_root(source, "../../etc")
+
+
+def test_build_restore_argv_dir_gets_trailing_slash(tmp_path):
+    d = tmp_path / "etc"
+    d.mkdir()
+    argv = restore.build_restore_argv(d, "u@h:/dst", "ssh -p 22")
+    assert argv[-2] == str(d) + "/"
+    assert argv[-1] == "u@h:/dst"
+
+
+def test_build_restore_argv_file_has_no_trailing_slash(tmp_path):
+    f = tmp_path / "hosts"
+    f.write_text("x\n")
+    argv = restore.build_restore_argv(f, "u@h:/dst", "ssh -p 22")
+    assert argv[-2] == str(f)  # no trailing slash → rsync won't choke on 'file/'
+
+
+def test_build_restore_argv_flags():
+    argv = restore.build_restore_argv(
+        __import__("pathlib").Path("/x"), "u@h:/d", "ssh", delete=True, dry_run=True
+    )
+    assert "--delete" in argv and "-n" in argv
+
+
+def test_restore_refuses_delete_to_root():
+    for dest in ("", "/", "//", "  /  "):
+        with pytest.raises(ValueError):
+            restore._guard_destination(dest, delete=True)
+
+
+def test_restore_allows_delete_to_real_dir():
+    restore._guard_destination("/restore/target", delete=True)  # no raise
+
+
+def test_restore_allows_nondelete_to_root():
+    restore._guard_destination("/", delete=False)  # no raise — nothing is removed

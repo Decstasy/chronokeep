@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import shutil
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import HTMLResponse
-from sqlalchemy import select
+from fastapi.responses import HTMLResponse, RedirectResponse
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ... import scheduler
@@ -14,27 +15,11 @@ from ...config import get_settings
 from ...db import get_db
 from ...engine import rotation, ssh
 from ...models import BackupRun, RunStatus, Source
-from ..deps import require_user, templates
+from ..deps import require_admin, require_user, templates
 
 router = APIRouter()
 
 
-def _storage_used(source: Source) -> int | None:
-    root = get_settings().storage_dir / source.dest_subdir
-    if not root.exists():
-        return None
-    total = 0
-    seen: set[int] = set()
-    for p in root.rglob("*"):
-        try:
-            st = p.lstat()
-        except OSError:
-            continue
-        if st.st_ino in seen:  # count each inode once — reflects real hardlink usage
-            continue
-        seen.add(st.st_ino)
-        total += st.st_size
-    return total
 
 
 def _health(source: Source, last: BackupRun | None) -> tuple[str, str]:
@@ -69,18 +54,38 @@ def _health(source: Source, last: BackupRun | None) -> tuple[str, str]:
 @router.get("/", response_class=HTMLResponse)
 def dashboard(request: Request, user=Depends(require_user), db: Session = Depends(get_db)):
     sources = db.execute(select(Source).order_by(Source.name)).scalars().all()
+
+    # Latest run per source in two queries (no N+1): the max id per source, then
+    # fetch those rows. id is monotonic, so max(id) == most recent run.
+    last_ids = dict(
+        db.execute(
+            select(BackupRun.source_id, func.max(BackupRun.id)).group_by(BackupRun.source_id)
+        ).all()
+    )
+    last_by_src = {
+        r.source_id: r
+        for r in db.scalars(select(BackupRun).where(BackupRun.id.in_(last_ids.values())))
+    }
+    # Last *successful* start per source, for the "stale first" triage sort.
+    last_ok = dict(
+        db.execute(
+            select(BackupRun.source_id, func.max(BackupRun.started_at))
+            .where(BackupRun.status == RunStatus.success)
+            .group_by(BackupRun.source_id)
+        ).all()
+    )
+
     rows = []
-    summary = {"fresh": 0, "run": 0, "warn": 0, "fail": 0}
+    summary = {"fresh": 0, "run": 0, "warn": 0, "fail": 0, "idle": 0}
+    total_used = 0
     for s in sources:
-        last = db.execute(
-            select(BackupRun)
-            .where(BackupRun.source_id == s.id)
-            .order_by(BackupRun.started_at.desc())
-            .limit(1)
-        ).scalar_one_or_none()
+        last = last_by_src.get(s.id)
         snaps = len(rotation.list_snapshots(get_settings().storage_dir / s.dest_subdir))
         state, label = _health(s, last)
         running = state == "running"
+        if s.storage_bytes:
+            total_used += s.storage_bytes
+        ok_ts = last_ok.get(s.id)
         rows.append(
             {
                 "source": s,
@@ -92,16 +97,22 @@ def dashboard(request: Request, user=Depends(require_user), db: Session = Depend
                 "running": running,
                 "filled": min(snaps, s.retention),
                 "total": s.retention,
+                "used": s.storage_bytes,
+                "ok_ts": ok_ts,
+                "ok_epoch": int(ok_ts.timestamp()) if ok_ts else 0,
             }
         )
-        if state == "healthy":
-            summary["fresh"] += 1
-        elif state == "running":
-            summary["run"] += 1
-        elif state == "overdue":
-            summary["warn"] += 1
-        elif state == "failed":
-            summary["fail"] += 1
+        key = {"healthy": "fresh", "running": "run", "overdue": "warn", "failed": "fail"}.get(
+            state, "idle"
+        )
+        summary[key] += 1
+
+    try:
+        du = shutil.disk_usage(get_settings().storage_dir)
+        disk = {"free": du.free, "total": du.total}
+    except OSError:
+        disk = None
+
     recent = (
         db.execute(select(BackupRun).order_by(BackupRun.started_at.desc()).limit(12))
         .scalars()
@@ -110,7 +121,15 @@ def dashboard(request: Request, user=Depends(require_user), db: Session = Depend
     return templates.TemplateResponse(
         request,
         "dashboard.html",
-        {"user": user, "rows": rows, "recent": recent, "fleet_sum": summary, "active": "dashboard"},
+        {
+            "user": user,
+            "rows": rows,
+            "recent": recent,
+            "fleet_sum": summary,
+            "total_used": total_used,
+            "disk": disk,
+            "active": "dashboard",
+        },
     )
 
 
@@ -140,7 +159,7 @@ def source_detail(
     state, label = _health(source, last)
     pub = source.ssh_public_key
     authorized_line = ssh.authorized_keys_line(pub) if pub else None
-    used = _storage_used(source)
+    used = source.storage_bytes  # cached at run end; refresh via the recompute action
     dedup = None
     if used and last and last.total_bytes:
         # logical size of one snapshot ÷ real on-disk bytes for the whole chain
@@ -165,6 +184,19 @@ def source_detail(
             "total": source.retention,
         },
     )
+
+
+@router.post("/sources/{source_id:int}/recompute-size")
+def recompute_size(
+    source_id: int,
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    source = db.get(Source, source_id)
+    if source is not None:
+        source.storage_bytes = rotation.disk_usage(get_settings().storage_dir / source.dest_subdir)
+        db.commit()
+    return RedirectResponse(f"/sources/{source_id}", status_code=303)
 
 
 @router.get("/runs/{run_id:int}", response_class=HTMLResponse)

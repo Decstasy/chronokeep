@@ -31,7 +31,10 @@
   </div>
   <div class="cellv">
     <div class="lab">On disk (deduped)</div>
-    <div class="val">{{ used|filesizeformat_bin }}</div>
+    <div class="val">{{ used|filesizeformat_bin }}{% if user.is_admin %}
+      <form method="post" action="/sources/{{ source.id }}/recompute-size" style="display:inline">
+        <button class="linkish" title="Recompute from disk now" style="background:none;border:0;cursor:pointer;color:var(--faint);font-size:var(--t-xs);margin-left:6px">↻</button>
+      </form>{% endif %}</div>
   </div>
   <div class="cellv">
     <div class="lab">Space saved</div>
@@ -87,7 +90,9 @@
       <div id="testresult" style="margin-top:14px"></div>
     </div>
 
-    <h2 class="sect">Snapshots</h2>
+    <h2 class="sect">Snapshots
+      <span class="tip" tabindex="0" role="note" data-tip="Each backup mirrors the server with rsync --delete: a file removed on the server disappears from new snapshots and stays recoverable only until the last snapshot still holding it rotates out (about retention × interval).">ⓘ</span>
+    </h2>
     <div class="panel flush">
       <div class="tree" style="max-height:320px;overflow:auto">
         {% for snap in snapshots %}

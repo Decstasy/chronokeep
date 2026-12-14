@@ -2,6 +2,7 @@
 {% import "macros.html" as m %}
 {% block content %}
 
+{% set chips = [("healthy","fresh","healthy"),("running","run","running"),("overdue","warn","overdue"),("failed","fail","failed"),("idle","idle","idle")] %}
 <div class="row-between">
   <div>
     <div class="eyebrow">Backup fleet</div>
@@ -15,9 +16,43 @@
   No sources yet.{% if user.is_admin %} <a href="/sources/new" style="color:var(--brass-2)">Add the first one</a> to start keeping time.{% endif %}
 </div>
 {% else %}
-<div class="panel flush fleet" style="margin-top:22px">
+
+<div class="fleet-bar panel" style="margin-top:22px">
+  <div class="fleet-totals">
+    <span class="tot"><span class="lab">Used on disk</span><b>{{ total_used|filesizeformat_bin }}</b></span>
+    {% if disk %}
+    <span class="tot"><span class="lab">Free on volume</span><b class="{{ 'warn' if disk.free < disk.total * 0.1 }}">{{ disk.free|filesizeformat_bin }}</b> <span class="muted">/ {{ disk.total|filesizeformat_bin }}</span></span>
+    {% endif %}
+  </div>
+  <div class="chips">
+    {% for state, key, _lbl in chips %}
+    <a href="/?state={{ state }}" data-chip="{{ state }}" class="chip {{ m.state_class(state) }}{{ ' zero' if fleet_sum[key] == 0 }}">
+      <b>{{ fleet_sum[key] }}</b> {{ state }}
+    </a>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="fleet-tools">
+  <input type="search" data-fleet-search placeholder="Search name or host…" autocomplete="off" aria-label="Search sources">
+  <div class="sorts">
+    <span class="muted">sort</span>
+    <a href="#" data-sort="name" class="sortbtn">name</a>
+    <a href="#" data-sort="status" class="sortbtn">status</a>
+    <a href="#" data-sort="stale" class="sortbtn">stale</a>
+    <a href="#" data-sort="size" class="sortbtn">size</a>
+  </div>
+  <span class="muted mono" data-fleet-count></span>
+</div>
+
+<div class="panel flush fleet" data-fleet style="margin-top:12px">
   {% for r in rows %}
-  <div class="fleet-row">
+  <div class="fleet-row"
+       data-name="{{ r.source.name }}"
+       data-host="{{ r.source.ssh_user }}@{{ r.source.ssh_host }}"
+       data-state="{{ r.state }}"
+       data-size="{{ r.used if r.used is not none else -1 }}"
+       data-ok="{{ r.ok_epoch }}">
     <div class="fleet-id">
       <span class="name">
         <span class="dot {{ m.state_class(r.state) }}{{ ' pulse' if r.running }}"></span>
@@ -27,7 +62,7 @@
     </div>
     <div class="fleet-right">
       {{ m.state_pip(r.state, r.label) }}
-      <span class="kv">next <b>{{ r.next.strftime('%b %d · %H:%M') if r.next else '—' }}</b></span>
+      <span class="kv">{{ r.used|filesizeformat_bin }} · next <b>{{ r.next.strftime('%b %d · %H:%M') if r.next else '—' }}</b></span>
     </div>
 
     <div class="fleet-ribbon">
@@ -44,6 +79,7 @@
     </div>
   </div>
   {% endfor %}
+  <div class="empty" data-fleet-empty hidden>No sources match.</div>
 </div>
 {% endif %}
 

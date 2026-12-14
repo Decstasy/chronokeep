@@ -42,11 +42,103 @@ function wireCopy() {
   });
 }
 
+// Restore browser: clicking "select" fills both the source subpath and a
+// sensible destination (the file's original absolute location, since backups
+// preserve absolute paths via rsync -R). data-path avoids inlining a filename
+// into a JS string (which would be an injection vector).
+function wireRestorePicker() {
+  var list = document.querySelector("[data-pick-root]") || document;
+  list.addEventListener("click", function (ev) {
+    var btn = ev.target.closest(".picksel");
+    if (!btn) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    var path = btn.getAttribute("data-path") || "";
+    var sub = document.getElementById("subpath");
+    var dest = document.getElementById("dest_path");
+    if (sub) sub.value = path;
+    if (dest) dest.value = "/" + path;
+  });
+}
+
+// Fleet list: live search + status filter + sort over server-rendered rows,
+// with the state persisted in the URL (?q&state&sort) so Back restores it.
+function wireFleet() {
+  var fleet = document.querySelector("[data-fleet]");
+  if (!fleet) return;
+  var rows = Array.prototype.slice.call(fleet.querySelectorAll("[data-name]"));
+  var search = document.querySelector("[data-fleet-search]");
+  var countEl = document.querySelector("[data-fleet-count]");
+  var sevRank = { failed: 0, overdue: 1, running: 2, idle: 3, healthy: 4 };
+
+  function params() { return new URLSearchParams(location.search); }
+  function current() {
+    var p = params();
+    return { q: (p.get("q") || "").toLowerCase(), state: p.get("state") || "", sort: p.get("sort") || "name" };
+  }
+  function setParam(k, v) {
+    var p = params();
+    if (v) p.set(k, v); else p.delete(k);
+    history.replaceState(null, "", location.pathname + (p.toString() ? "?" + p.toString() : ""));
+  }
+
+  function apply() {
+    var st = current();
+    var shown = 0;
+    rows.forEach(function (r) {
+      var hay = (r.getAttribute("data-name") + " " + r.getAttribute("data-host")).toLowerCase();
+      var ok = (!st.q || hay.indexOf(st.q) !== -1) && (!st.state || r.getAttribute("data-state") === st.state);
+      r.hidden = !ok;
+      if (ok) shown++;
+    });
+    if (countEl) countEl.textContent = shown + " of " + rows.length;
+    var empty = fleet.querySelector("[data-fleet-empty]");
+    if (empty) empty.hidden = shown !== 0;
+
+    var sorted = rows.slice().sort(function (a, b) {
+      if (st.sort === "size") return (+b.getAttribute("data-size") || -1) - (+a.getAttribute("data-size") || -1);
+      if (st.sort === "stale") return (+a.getAttribute("data-ok") || 0) - (+b.getAttribute("data-ok") || 0);
+      if (st.sort === "status") {
+        var d = sevRank[a.getAttribute("data-state")] - sevRank[b.getAttribute("data-state")];
+        if (d) return d;
+      }
+      return a.getAttribute("data-name").localeCompare(b.getAttribute("data-name"));
+    });
+    sorted.forEach(function (r) { fleet.appendChild(r); });
+
+    document.querySelectorAll("[data-sort]").forEach(function (b) {
+      b.classList.toggle("on", b.getAttribute("data-sort") === st.sort);
+    });
+    document.querySelectorAll("[data-chip]").forEach(function (c) {
+      c.classList.toggle("on", c.getAttribute("data-chip") === st.state);
+    });
+  }
+
+  if (search) {
+    search.value = current().q;
+    search.addEventListener("input", function () { setParam("q", search.value.trim()); apply(); });
+  }
+  document.querySelectorAll("[data-sort]").forEach(function (b) {
+    b.addEventListener("click", function (e) { e.preventDefault(); setParam("sort", b.getAttribute("data-sort")); apply(); });
+  });
+  document.querySelectorAll("[data-chip]").forEach(function (c) {
+    c.addEventListener("click", function (e) {
+      e.preventDefault();
+      var cur = current().state;
+      setParam("state", cur === c.getAttribute("data-chip") ? "" : c.getAttribute("data-chip"));
+      apply();
+    });
+  });
+  apply();
+}
+
 document.addEventListener("DOMContentLoaded", function () {
   var sel = document.querySelector("[data-auth-select]");
   if (sel) { sel.addEventListener("change", syncAuthField); syncAuthField(); }
   wireFqdnMirror();
   wireCopy();
+  wireRestorePicker();
+  wireFleet();
 });
 // re-wire copy buttons swapped in by htmx
 document.body.addEventListener("htmx:afterSwap", wireCopy);
