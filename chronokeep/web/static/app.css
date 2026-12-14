@@ -121,22 +121,35 @@ h2.sect::first-letter { text-transform: uppercase; }
 }
 .panel.flush { padding: 0; overflow: hidden; }
 
-/* ---------- the retention ribbon (hero element) ------------- */
-.ribbon { display: flex; gap: 3px; align-items: flex-end; }
+/* ---------- the retention ribbon (hero element) -------------
+   One cell per retention slot. Cells share the track width: they sit at a
+   comfortable basis when slots are few and shrink toward a thin barcode as the
+   count climbs (e.g. 200 snapshots), so the ribbon always fits its container and
+   never overflows the panel. */
+.ribbon {
+  display: flex; flex-wrap: nowrap; gap: 2px;
+  align-items: flex-end;
+  width: 100%; overflow: hidden;
+  padding: 7px 8px; border-radius: 7px;
+  background: color-mix(in srgb, var(--panel-2) 35%, transparent);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
 .cell {
-  flex: 0 0 12px;  /* explicit basis: width alone collapses to 0 on empty flex items */
-  width: 12px; min-width: 12px; height: 30px; border-radius: 2px;
+  flex: 0 1 11px;   /* basis 11px, no grow (few slots stay tidy), shrink to fit */
+  min-width: 2px;   /* keep every slot visible even when dense */
+  height: 26px; border-radius: 2px;
   background: var(--line);
 }
-.cell.blank { background: transparent; box-shadow: inset 0 0 0 1px var(--line); opacity: 0.55; height: 30px; }
+.cell.blank { background: transparent; box-shadow: inset 0 0 0 1px var(--line); opacity: 0.5; }
 .cell.fill  { background: color-mix(in srgb, var(--s, var(--idle)) 62%, var(--panel)); }
 .cell.newest {
+  flex-basis: 13px;
   background: var(--brass);
-  box-shadow: 0 0 11px -1px var(--brass); height: 34px;
+  box-shadow: 0 0 11px -1px var(--brass); height: 32px;
 }
 .cell.recycle { box-shadow: inset 0 0 0 1.5px var(--brass-2); opacity: 0.9; }
 .cell.writing {
-  height: 34px;
+  flex-basis: 13px; height: 32px;
   background: linear-gradient(180deg, var(--run), color-mix(in srgb, var(--run) 30%, var(--panel)));
   animation: write 1.1s ease-in-out infinite; position: relative;
 }
