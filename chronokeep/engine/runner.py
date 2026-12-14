@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import os
 import re
 import shlex
+import signal
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 
 from sqlalchemy import select
 
+from .. import appsettings
 from ..config import get_settings
 from ..db import session_scope
 from ..models import BackupRun, RunStatus, RunTrigger, Source
@@ -17,6 +20,38 @@ from . import rotation, ssh
 
 # rsync exit codes that mean "done, but some files had issues" vs hard failure.
 PARTIAL_CODES = {23, 24}
+
+# Live rsync processes keyed by run id, so an operator can abort a run.
+_running_procs: dict[int, subprocess.Popen] = {}
+_aborted_runs: set[int] = set()
+
+
+class _Aborted(Exception):
+    """Raised at a checkpoint when the operator asked to abort."""
+
+
+def abort_run(run_id: int) -> bool:
+    """Flag a run to stop and kill its rsync if it's already running.
+
+    Always honours the request: if the rsync process isn't live yet (e.g. we're
+    still in the pre-hook or planning), the flag is picked up at the next
+    checkpoint. Returns True (the abort was accepted).
+    """
+    _aborted_runs.add(run_id)
+    proc = _running_procs.get(run_id)
+    if proc is not None:
+        try:
+            # kill the whole process group (sshpass → ssh → rsync)
+            os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
+        except (ProcessLookupError, PermissionError):
+            proc.terminate()
+    return True
+
+
+def _check_abort(run_id: int) -> None:
+    if run_id in _aborted_runs:
+        raise _Aborted
+
 
 _NUM_FILES_RE = re.compile(r"Number of regular files transferred:\s*([\d,]+)")
 _TOTAL_SIZE_RE = re.compile(r"Total file size:\s*([\d,]+)")
@@ -92,6 +127,7 @@ def run_backup(source_id: int, trigger: RunTrigger = RunTrigger.scheduled) -> in
     plan = None
     transport = None
     try:
+        _check_abort(run_id)  # aborted before we started
         _run_hook(cfg.pre_hook, log_parts, "pre")
 
         snaps = rotation.list_snapshots(dest_root)
@@ -110,27 +146,46 @@ def run_backup(source_id: int, trigger: RunTrigger = RunTrigger.scheduled) -> in
             run.link_dest_name = plan.link_dest
             run.recycled_from = plan.recycle_from
 
-        transport = ssh.build_transport(cfg.auth_method, cfg.secret_enc, cfg.ssh_port)
+        _check_abort(run_id)  # aborted during pre-hook / planning
+        transport = ssh.build_transport(
+            cfg.auth_method, cfg.secret_enc, cfg.ssh_port, appsettings.effective_ssh_options(cfg)
+        )
         argv = build_rsync_command(cfg_source_proxy(cfg), target, link, transport.command)
         if transport.password:
             argv = ["sshpass", "-e", *argv]
         log_parts.append("[rsync] " + " ".join(shlex.quote(a) for a in argv))
 
         env = {"SSHPASS": transport.password} if transport.password else None
-        proc = subprocess.run(
+        # Popen (not run) + its own process group, so abort_run() can kill it.
+        proc = subprocess.Popen(
             argv,
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
-            timeout=cfg.timeout_seconds + 60,
             env=_merged_env(env),
+            start_new_session=True,
         )
-        exit_code = proc.returncode
-        log_parts.append(proc.stdout[-20000:])
-        if proc.stderr:
-            log_parts.append("[stderr]\n" + proc.stderr[-8000:])
-        stats = _parse_stats(proc.stdout)
+        _running_procs[run_id] = proc
+        try:
+            stdout, stderr = proc.communicate(timeout=cfg.timeout_seconds + 60)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            stdout, stderr = proc.communicate()
+            raise
+        finally:
+            _running_procs.pop(run_id, None)
 
-        if exit_code == 0:
+        exit_code = proc.returncode
+        log_parts.append(stdout[-20000:])
+        if stderr:
+            log_parts.append("[stderr]\n" + stderr[-8000:])
+        stats = _parse_stats(stdout)
+
+        if run_id in _aborted_runs:
+            _aborted_runs.discard(run_id)
+            status = RunStatus.aborted
+            log_parts.append("[aborted] stopped by operator")
+        elif exit_code == 0:
             status = RunStatus.success
         elif exit_code in PARTIAL_CODES:
             status = RunStatus.partial
@@ -141,7 +196,11 @@ def run_backup(source_id: int, trigger: RunTrigger = RunTrigger.scheduled) -> in
             rotation.finalize(dest_root, plan)
             log_parts.append(f"[finalize] latest -> {plan.new_name}")
 
-        _run_hook(cfg.post_hook, log_parts, "post")
+        if status != RunStatus.aborted:
+            _run_hook(cfg.post_hook, log_parts, "post")
+    except _Aborted:
+        log_parts.append("[aborted] stopped by operator before transfer")
+        status = RunStatus.aborted
     except subprocess.TimeoutExpired:
         log_parts.append("[error] rsync timed out")
         status = RunStatus.failed
@@ -149,6 +208,7 @@ def run_backup(source_id: int, trigger: RunTrigger = RunTrigger.scheduled) -> in
         log_parts.append(f"[error] {exc!r}")
         status = RunStatus.failed
     finally:
+        _aborted_runs.discard(run_id)  # never leak a stale abort flag
         if transport is not None:
             transport.cleanup()  # remove the transient private-key file
         with session_scope() as db:
@@ -160,7 +220,27 @@ def run_backup(source_id: int, trigger: RunTrigger = RunTrigger.scheduled) -> in
             run.total_bytes = stats.get("total_bytes")
             run.bytes_transferred = stats.get("xfer_bytes")
             run.log = "\n".join(p for p in log_parts if p)
+        # Prune run logs in a separate transaction: a failure here must not roll
+        # back the status write above (that would recreate the stuck-'running' bug).
+        try:
+            with session_scope() as db:
+                _prune_run_logs(db, source_id, appsettings.log_keep_for(cfg.retention))
+        except Exception:  # noqa: BLE001
+            pass
     return run_id
+
+
+def _prune_run_logs(db, source_id: int, keep: int) -> None:
+    """Keep the ``keep`` most recent run records for a source; delete older ones."""
+    old = (
+        db.query(BackupRun)
+        .filter(BackupRun.source_id == source_id)
+        .order_by(BackupRun.started_at.desc())
+        .offset(keep)
+        .all()
+    )
+    for run in old:
+        db.delete(run)
 
 
 def reconcile_interrupted_runs() -> int:
@@ -237,6 +317,7 @@ class _Snap:
         "one_file_system",
         "bandwidth_limit_kbps",
         "extra_rsync_args",
+        "extra_ssh_options",
     )
 
     @classmethod

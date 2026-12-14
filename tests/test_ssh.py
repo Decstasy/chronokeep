@@ -64,3 +64,21 @@ def test_password_transport_enables_password_auth():
         assert "BatchMode=yes" not in t.command
     finally:
         t.cleanup()
+
+
+def test_extra_options_precede_defaults_so_a_duplicate_wins():
+    # ssh honours the first value seen for a repeated -o, so the user's option
+    # must come before the built-in default.
+    t = ssh.build_transport(AuthMethod.agent, None, 22, "-o ConnectTimeout=60")
+    argv = t.argv()
+    user_idx = argv.index("ConnectTimeout=60")
+    default_idx = argv.index("ConnectTimeout=15")
+    assert user_idx < default_idx
+    t.cleanup()
+
+
+def test_extra_options_with_quoted_value_round_trip():
+    t = ssh.build_transport(AuthMethod.agent, None, 22, '-o ProxyCommand="ssh -W %h:%p jump"')
+    # shlex.join/split keeps the space-bearing value as a single token
+    assert "ProxyCommand=ssh -W %h:%p jump" in t.argv()
+    t.cleanup()

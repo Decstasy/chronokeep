@@ -155,3 +155,58 @@ def test_login_with_bad_credentials(client):
         follow_redirects=False,
     )
     assert r.status_code == 401
+
+
+def test_delete_is_gated_on_disabled_and_wipes_data(client):
+    import re
+
+    from chronokeep.config import get_settings
+
+    client.post(
+        "/setup",
+        data={"username": "admin", "password": "sup3rsecret!", "password2": "sup3rsecret!"},
+        follow_redirects=False,
+    )
+    base = {
+        "name": "Acme", "ssh_host": "h.test", "ssh_port": "22", "ssh_user": "backup",
+        "auth_method": "key", "include_paths": "/etc", "retention": "3",
+        "schedule_cron": "0 2 * * *",
+    }
+    r = client.post("/sources", data={**base, "enabled": "on"}, follow_redirects=False)
+    sid = int(re.search(r"/sources/(\d+)", r.headers["location"]).group(1))
+
+    sdir = get_settings().storage_dir / "acme"
+    (sdir / "2026-01-01T000000").mkdir(parents=True)
+
+    # enabled -> delete refused, source and data survive
+    client.post(f"/sources/{sid}/delete", follow_redirects=False)
+    assert client.get(f"/sources/{sid}").status_code == 200
+    assert sdir.exists()
+
+    # disable (omit enabled), then delete -> gone + data removed
+    client.post(f"/sources/{sid}", data=base, follow_redirects=False)
+    r = client.post(f"/sources/{sid}/delete", follow_redirects=False)
+    assert r.status_code == 302 and r.headers["location"] == "/"
+    assert client.get(f"/sources/{sid}").status_code == 404
+    assert not sdir.exists()
+
+
+def test_settings_page_saves_globals(client):
+    client.post(
+        "/setup",
+        data={"username": "admin", "password": "sup3rsecret!", "password2": "sup3rsecret!"},
+        follow_redirects=False,
+    )
+    client.post(
+        "/settings",
+        data={"ssh_options": "-o Compression=yes", "log_retention_runs": "50"},
+        follow_redirects=False,
+    )
+    page = client.get("/settings").text
+    assert "-o Compression=yes" in page
+    assert "50" in page
+
+    from chronokeep import appsettings
+
+    assert appsettings.global_ssh_options() == "-o Compression=yes"
+    assert appsettings.log_retention_runs() == 50

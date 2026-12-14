@@ -11,7 +11,14 @@
     <span class="host">{{ source.ssh_user }}@{{ source.ssh_host }}:{{ source.ssh_port }} · keeps {{ source.include_paths|length }} path{{ '' if source.include_paths|length == 1 else 's' }}</span>
   </div>
   <div style="display:flex;gap:10px;align-items:center">
+    {% if state == 'running' %}
+    <form method="post" action="/sources/{{ source.id }}/abort"
+          onsubmit="return confirm('Abort the running backup for {{ source.name }}?')">
+      <button class="btn btn-danger">■ Abort run</button>
+    </form>
+    {% else %}
     <form method="post" action="/sources/{{ source.id }}/run"><button class="btn btn-run">▶ Run now</button></form>
+    {% endif %}
     <a href="/sources/{{ source.id }}/restore" class="btn">Restore…</a>
     {% if user.is_admin %}<a href="/sources/{{ source.id }}/edit" class="btn btn-ghost">Edit</a>{% endif %}
   </div>

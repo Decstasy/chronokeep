@@ -9,6 +9,7 @@ installs on the remote host.
 from __future__ import annotations
 
 import os
+import shlex
 import subprocess
 import tempfile
 from dataclasses import dataclass
@@ -110,22 +111,17 @@ class Transport:
             except OSError:
                 pass
 
-
-def _base_opts(port: int) -> list[str]:
-    return [
-        "ssh",
-        "-p",
-        str(port),
-        "-o",
-        "StrictHostKeyChecking=accept-new",
-        "-o",
-        f"UserKnownHostsFile={known_hosts_path()}",
-        "-o",
-        "ConnectTimeout=15",
-    ]
+    def argv(self) -> list[str]:
+        """The transport split back into a command list (respecting quoting)."""
+        return shlex.split(self.command)
 
 
-def build_transport(auth_method: AuthMethod, secret_enc: str | None, port: int) -> Transport:
+def build_transport(
+    auth_method: AuthMethod,
+    secret_enc: str | None,
+    port: int,
+    extra_options: str = "",
+) -> Transport:
     """Construct the SSH transport for a source's auth method.
 
     - **key**: decrypt the private key, write it to a ``0600`` temp file, use
@@ -133,8 +129,22 @@ def build_transport(auth_method: AuthMethod, secret_enc: str | None, port: int) 
     - **agent**: rely on a forwarded ssh-agent. Batch mode on.
     - **password**: decrypt the password for ``sshpass``. Batch mode is **off**
       and pubkey auth disabled, otherwise ssh would never accept a password.
+
+    ``extra_options`` is an admin-provided string of additional ssh args
+    (e.g. ``-o ServerAliveInterval=30``). It is placed **before** the built-in
+    options so that a duplicated ``-o`` wins — ssh honours the first value seen.
     """
-    opts = _base_opts(port)
+    opts = ["ssh", "-p", str(port)]
+    if extra_options.strip():
+        opts += shlex.split(extra_options)  # admin options first → override defaults
+    opts += [
+        "-o",
+        "StrictHostKeyChecking=accept-new",
+        "-o",
+        f"UserKnownHostsFile={known_hosts_path()}",
+        "-o",
+        "ConnectTimeout=15",
+    ]
 
     if auth_method == AuthMethod.password:
         password = crypto.decrypt(secret_enc) if secret_enc else None
@@ -146,11 +156,11 @@ def build_transport(auth_method: AuthMethod, secret_enc: str | None, port: int) 
             "-o",
             "NumberOfPasswordPrompts=1",
         ]
-        return Transport(" ".join(opts), password=password)
+        return Transport(shlex.join(opts), password=password)
 
     if auth_method == AuthMethod.agent:
         opts += ["-o", "BatchMode=yes"]
-        return Transport(" ".join(opts))
+        return Transport(shlex.join(opts))
 
     # key auth
     opts += ["-o", "BatchMode=yes"]
@@ -166,4 +176,4 @@ def build_transport(auth_method: AuthMethod, secret_enc: str | None, port: int) 
         os.close(fd)
         os.chmod(keyfile, 0o600)
         opts += ["-i", keyfile, "-o", "IdentitiesOnly=yes"]
-    return Transport(" ".join(opts), _keyfile=keyfile)
+    return Transport(shlex.join(opts), _keyfile=keyfile)

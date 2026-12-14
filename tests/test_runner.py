@@ -31,3 +31,66 @@ def test_reconcile_marks_orphaned_running_as_failed(db_session):
     assert updated.status == RunStatus.failed
     assert updated.finished_at is not None
     assert "interrupted" in updated.log
+
+
+def _mk_source(db):
+    src = Source(
+        name="y", slug="y", dest_subdir="y", ssh_host="h", ssh_port=22, ssh_user="u",
+        auth_method=AuthMethod.agent, retention=3, schedule_cron="0 2 * * *",
+        include_paths=["/etc"], exclude_patterns=[], one_file_system=False,
+        timeout_seconds=3600, extra_rsync_args=[],
+    )
+    db.add(src)
+    db.flush()
+    return src
+
+
+def test_abort_is_accepted_even_without_a_live_process():
+    import pytest
+
+    from chronokeep.engine import runner
+
+    try:
+        assert runner.abort_run(987654) is True
+        assert 987654 in runner._aborted_runs
+        with pytest.raises(runner._Aborted):
+            runner._check_abort(987654)
+    finally:
+        runner._aborted_runs.discard(987654)
+
+
+def test_prune_run_logs_keeps_most_recent(db_session):
+    from datetime import timedelta
+
+    from chronokeep.engine.runner import _prune_run_logs
+
+    src = _mk_source(db_session)
+    now = datetime.now(UTC)
+    for i in range(6):
+        db_session.add(BackupRun(
+            source_id=src.id, trigger=RunTrigger.scheduled, status=RunStatus.success,
+            started_at=now - timedelta(hours=i), snapshot_name=f"snap{i}",
+        ))
+    db_session.commit()
+
+    _prune_run_logs(db_session, src.id, keep=3)
+    db_session.commit()
+
+    kept = db_session.query(BackupRun).filter(BackupRun.source_id == src.id).all()
+    assert len(kept) == 3
+    # the three most recent survive
+    assert {r.snapshot_name for r in kept} == {"snap0", "snap1", "snap2"}
+
+
+def test_aborted_status_persists_through_migrated_schema(db_session):
+    # No migration is needed for the new enum value: SQLAlchemy's Enum creates
+    # no CHECK constraint by default. This proves it round-trips.
+    src = _mk_source(db_session)
+    run = BackupRun(
+        source_id=src.id, trigger=RunTrigger.manual, status=RunStatus.aborted,
+        started_at=datetime.now(UTC),
+    )
+    db_session.add(run)
+    db_session.commit()
+    db_session.expire_all()
+    assert db_session.get(BackupRun, run.id).status == RunStatus.aborted

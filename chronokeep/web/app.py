@@ -15,7 +15,7 @@ from .. import scheduler
 from ..auth.service import any_admin_exists
 from ..config import get_settings
 from ..db import init_db, session_scope
-from .routes import auth, dashboard, restore, setup, sources
+from .routes import auth, dashboard, restore, settings, setup, sources
 
 logging.basicConfig(level=logging.INFO)
 
@@ -72,6 +72,7 @@ def create_app() -> FastAPI:
     app.include_router(dashboard.router)
     app.include_router(sources.router)
     app.include_router(restore.router)
+    app.include_router(settings.router)
     return app
 
 

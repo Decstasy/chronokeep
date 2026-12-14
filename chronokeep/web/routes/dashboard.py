@@ -47,6 +47,8 @@ def _health(source: Source, last: BackupRun | None) -> tuple[str, str]:
         return "running", "running"
     if last.status == RunStatus.failed:
         return "failed", "failed"
+    if last.status == RunStatus.aborted:
+        return "idle", "aborted"
     if last.status == RunStatus.partial:
         return "overdue", "partial"
     # success: overdue if we've sailed past the previous scheduled fire

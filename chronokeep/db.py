@@ -89,12 +89,16 @@ def init_db() -> None:
     cfg = _alembic_config()
 
     if "alembic_version" not in tables and "sources" in tables:
-        # Database predates Alembic: additively patch it to the initial-revision
-        # schema, then stamp it so future migrations apply normally.
+        # Database predates Alembic: additively patch it to the *initial* revision's
+        # schema and stamp it there, so the upgrade below applies every later
+        # migration normally.
+        from alembic.script import ScriptDirectory
+
         _bridge_legacy_columns()
-        command.stamp(cfg, "head")
-    else:
-        command.upgrade(cfg, "head")
+        base = ScriptDirectory.from_config(cfg).get_bases()[0]
+        command.stamp(cfg, base)
+
+    command.upgrade(cfg, "head")
 
 
 def _bridge_legacy_columns() -> None:

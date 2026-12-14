@@ -77,6 +77,7 @@ def _apply_form(source: Source, form: dict) -> None:
     )
     source.timeout_seconds = int(form.get("timeout_seconds") or 21600)
     source.extra_rsync_args = _lines(form.get("extra_rsync_args", ""))
+    source.extra_ssh_options = (form.get("extra_ssh_options") or "").strip() or None
     source.pre_hook = (form.get("pre_hook") or "").strip() or None
     source.post_hook = (form.get("post_hook") or "").strip() or None
 
@@ -139,11 +140,46 @@ async def update_source(
 
 @router.post("/sources/{source_id:int}/delete")
 def delete_source(source_id: int, user=Depends(require_admin), db: Session = Depends(get_db)):
+    """Delete a source AND its stored backups. Only allowed when disabled."""
+    import shutil
+
+    from sqlalchemy import select
+
+    from ...config import get_settings
+    from ...models import BackupRun, RunStatus
+
     source = db.get(Source, source_id)
-    if source:
-        scheduler.remove_job(source_id)
-        db.delete(source)
-        db.commit()
+    if source is None:
+        return RedirectResponse("/", status_code=302)
+    # Guards (the UI enforces the first two too, but never trust the client):
+    if source.enabled:
+        return RedirectResponse(f"/sources/{source_id}", status_code=302)
+    running = db.execute(
+        select(BackupRun).where(
+            BackupRun.source_id == source_id, BackupRun.status == RunStatus.running
+        )
+    ).first()
+    if running:
+        return RedirectResponse(f"/sources/{source_id}", status_code=302)
+
+    storage_root = get_settings().storage_dir.resolve()
+    target = (storage_root / source.dest_subdir).resolve()
+
+    # Only delete the tree if it's genuinely inside the storage root AND no other
+    # source shares, contains, or sits under the same directory.
+    safe_to_rmtree = storage_root in target.parents
+    if safe_to_rmtree:
+        for other in db.execute(select(Source).where(Source.id != source_id)).scalars():
+            other_dir = (storage_root / other.dest_subdir).resolve()
+            if other_dir == target or other_dir in target.parents or target in other_dir.parents:
+                safe_to_rmtree = False
+                break
+
+    scheduler.remove_job(source_id)
+    db.delete(source)
+    db.commit()
+    if safe_to_rmtree:
+        shutil.rmtree(target, ignore_errors=True)
     return RedirectResponse("/", status_code=302)
 
 
@@ -151,6 +187,24 @@ def delete_source(source_id: int, user=Depends(require_admin), db: Session = Dep
 def run_source(source_id: int, user=Depends(require_user), db: Session = Depends(get_db)):
     if db.get(Source, source_id):
         scheduler.run_now(source_id)
+    return RedirectResponse(f"/sources/{source_id}", status_code=302)
+
+
+@router.post("/sources/{source_id:int}/abort")
+def abort_source_run(source_id: int, user=Depends(require_user), db: Session = Depends(get_db)):
+    """Abort the in-progress run for this source."""
+    from sqlalchemy import select
+
+    from ...engine import runner
+    from ...models import BackupRun, RunStatus
+
+    run = db.execute(
+        select(BackupRun)
+        .where(BackupRun.source_id == source_id, BackupRun.status == RunStatus.running)
+        .order_by(BackupRun.started_at.desc())
+    ).scalars().first()
+    if run is not None:
+        runner.abort_run(run.id)
     return RedirectResponse(f"/sources/{source_id}", status_code=302)
 
 
@@ -184,9 +238,16 @@ def test_source(
     import os
     import subprocess
 
+    from ... import appsettings
+
     pinned = ssh.pin_host_key(source.ssh_host, source.ssh_port)
-    transport = ssh.build_transport(source.auth_method, source.secret_enc, source.ssh_port)
-    cmd = [*transport.command.split(), f"{source.ssh_user}@{source.ssh_host}", "echo", "chronokeep-ok"]
+    transport = ssh.build_transport(
+        source.auth_method,
+        source.secret_enc,
+        source.ssh_port,
+        appsettings.effective_ssh_options(source),
+    )
+    cmd = [*transport.argv(), f"{source.ssh_user}@{source.ssh_host}", "echo", "chronokeep-ok"]
     if transport.password:
         cmd = ["sshpass", "-e", *cmd]
     env = dict(os.environ)

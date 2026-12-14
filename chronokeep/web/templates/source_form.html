@@ -10,11 +10,11 @@
     <section class="panel form-sect">
       <h3>Transport</h3>
       <div class="grid2">
-        <div class="field"><label>Name</label><input name="name" value="{{ s.name if s else '' }}" required></div>
+        <div class="field"><label>Name</label><input name="name" value="{{ s.name if s else '' }}" data-mirror-src required></div>
         <label class="check" style="margin-top:26px"><input type="checkbox" name="enabled" {{ 'checked' if (not s or s.enabled) }}> Enabled — schedule runs</label>
       </div>
       <div class="grid3">
-        <div class="field" style="grid-column:span 2"><label>SSH host</label><input name="ssh_host" value="{{ s.ssh_host if s else '' }}" placeholder="web01.example.com" required></div>
+        <div class="field" style="grid-column:span 2"><label>SSH host</label><input name="ssh_host" value="{{ s.ssh_host if s else '' }}" placeholder="web01.example.com" data-mirror-dst required></div>
         <div class="field"><label>Port</label><input name="ssh_port" type="number" value="{{ s.ssh_port if s else 22 }}"></div>
       </div>
       <div class="grid2">
@@ -94,6 +94,11 @@
           <label>Extra rsync args — one per line</label>
           <textarea name="extra_rsync_args" rows="2" class="mono" placeholder="--acls&#10;--xattrs">{{ s.extra_rsync_args|join('\n') if s else '' }}</textarea>
         </div>
+        <div class="field" style="margin:0">
+          <label>Extra SSH options</label>
+          <input name="extra_ssh_options" class="mono" value="{{ s.extra_ssh_options or '' if s else '' }}" placeholder="(blank = use the global default)">
+          <p class="hint">Overrides the global default for this host, e.g. <span class="mono">-o ProxyJump=bastion -o ServerAliveInterval=30</span>.</p>
+        </div>
         <div class="grid2">
           <div class="field" style="margin:0"><label>Pre-backup hook</label><textarea name="pre_hook" rows="2" class="mono">{{ s.pre_hook or '' if s else '' }}</textarea></div>
           <div class="field" style="margin:0"><label>Post-backup hook</label><textarea name="post_hook" rows="2" class="mono">{{ s.post_hook or '' if s else '' }}</textarea></div>
@@ -105,9 +110,14 @@
   <div class="row-between" style="margin-top:20px">
     <button form="srcform" class="btn btn-primary">Save source</button>
     {% if s %}
-    <form method="post" action="/sources/{{ s.id }}/delete" onsubmit="return confirm('Delete this source? Snapshots on disk are kept.')">
-      <button class="btn btn-danger">Delete source</button>
+    {% if s.enabled %}
+    <span class="hint" title="Disable the schedule and save before you can delete.">Disable the schedule to delete this source &amp; its backups</span>
+    {% else %}
+    <form method="post" action="/sources/{{ s.id }}/delete"
+          onsubmit="return confirm('Delete {{ s.name }} AND all of its stored backups? This cannot be undone.')">
+      <button class="btn btn-danger">Delete source &amp; backups</button>
     </form>
+    {% endif %}
     {% endif %}
   </div>
 </div>

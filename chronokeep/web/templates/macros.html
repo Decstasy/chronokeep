@@ -10,7 +10,7 @@
 {# map a run status enum straight to a pip #}
 {% macro run_pip(status) -%}
 {% set s = status.value if status else "none" %}
-{% set m = {"success":"healthy","running":"running","partial":"overdue","failed":"failed"} %}
+{% set m = {"success":"healthy","running":"running","partial":"overdue","failed":"failed","aborted":"idle"} %}
 {{ state_pip(m.get(s, "idle"), s if s != "none" else "—") }}
 {%- endmacro %}
 

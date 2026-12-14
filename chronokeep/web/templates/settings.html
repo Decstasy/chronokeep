@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block content %}
+<div style="max-width:780px;margin:0 auto">
+  <a href="/" class="eyebrow">← Fleet</a>
+  <h1 class="page" style="margin-bottom:22px">Settings</h1>
+
+  <form method="post" action="/settings" class="stack">
+    <section class="panel form-sect">
+      <h3>SSH</h3>
+      <div class="field">
+        <label>Default SSH options</label>
+        <input name="ssh_options" value="{{ ssh_options }}" placeholder="-o ServerAliveInterval=30 -o Compression=yes">
+        <p class="hint">Extra <span class="mono">ssh</span> options applied to every source that doesn't set its own. Placed before the built-in options, so a duplicated <span class="mono">-o</span> overrides the default.</p>
+      </div>
+    </section>
+
+    <section class="panel form-sect">
+      <h3>Run logs</h3>
+      <div class="field" style="margin-bottom:0">
+        <label>Run records to keep per source</label>
+        <input name="log_retention_runs" type="number" min="0" value="{{ log_retention_runs }}" style="max-width:160px">
+        <p class="hint"><span class="mono">0</span> = keep as many as the source's snapshot retention. A higher number keeps run logs longer; it never deletes logs for runs whose snapshots still exist.</p>
+      </div>
+    </section>
+
+    <button class="btn btn-primary">Save settings</button>
+  </form>
+</div>
+{% endblock %}

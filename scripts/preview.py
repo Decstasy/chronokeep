@@ -85,6 +85,7 @@ def source(i, name, user, host, port, enabled, retention, cron):
         bandwidth_limit_kbps=None,
         timeout_seconds=21600,
         extra_rsync_args=[],
+        extra_ssh_options=None,
         pre_hook=None,
         post_hook=None,
     )
@@ -270,7 +271,27 @@ pages = {
         entries=entries,
     ),
 }
+srcs[2].extra_ssh_options = "-o ProxyJump=bastion"
+srcs[2].prev_ssh_public_key = "ssh-ed25519 AAAAoldkey mail-store"
+extras = [
+    ("settings.html", "settings.html", dict(
+        user=user, active="settings",
+        ssh_options="-o ServerAliveInterval=30", log_retention_runs="0",
+    )),
+    ("detail_running.html", "source_detail.html", dict(
+        user=user, source=srcs[1], runs=detail_runs, snapshots=snapshots[:11],
+        next=now + timedelta(hours=4), used=3_900_000_000, dedup=8.9,
+        state="running", label="running", last=last[1],
+        public_key=srcs[1].ssh_public_key, authorized_line="restrict " + srcs[1].ssh_public_key,
+        filled=11, total=14,
+    )),
+    ("form_edit.html", "source_form.html", dict(user=user, source=srcs[2], AuthMethod=AuthMethod)),
+]
+
 for name, ctx in pages.items():
     (open(os.path.join(OUT, name), "w")).write(env.get_template(name).render(**ctx))
     print("rendered", name)
+for outfile, template, ctx in extras:
+    open(os.path.join(OUT, outfile), "w").write(env.get_template(template).render(**ctx))
+    print("rendered", outfile)
 print(f"\nServe it:  (cd {OUT} && python -m http.server 8099)")

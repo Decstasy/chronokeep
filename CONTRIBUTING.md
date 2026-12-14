@@ -83,6 +83,7 @@ chronokeep/
 ├── models.py            # Source, BackupRun, User, Setting
 ├── migrations/          # Alembic env + versioned schema migrations
 ├── crypto.py            # Fernet encrypt/decrypt for secrets at rest
+├── appsettings.py       # runtime-editable global settings (key/value table)
 ├── scheduler.py         # APScheduler: one cron job per enabled source
 ├── cli.py               # `chronokeep` CLI (serve, backup, genkey, …)
 ├── engine/
@@ -205,6 +206,7 @@ in `templates/macros.html`.
 | Add a per-source setting | `models.py` (column) → `routes/sources.py::_apply_form` → `templates/source_form.html` → use it in `engine/runner.py::build_rsync_command` |
 | Add an auth backend | `auth/` (new module) → wire into `auth/service.py::authenticate` → config in `config.py` |
 | Add a secret backend | `secrets/resolver.py` |
+| Add a global setting | `appsettings.py` (key + accessor) → `routes/settings.py` + `templates/settings.html` |
 | Change rotation behaviour | `engine/rotation.py` (keep `plan_rotation` pure) + extend `test_rotation.py` |
 | Add a CLI command | `cli.py` |
 | Change the DB schema | edit `models.py`, then generate a migration (below) |

@@ -8,7 +8,15 @@
     <a href="/sources/{{ run.source_id }}" class="eyebrow">← {{ run.source.name }}</a>
     <span class="name" style="font-size:var(--t-lg);margin-top:2px">Run #{{ run.id }}</span>
   </div>
-  {{ m.run_pip(run.status) }}
+  <div style="display:flex;gap:12px;align-items:center">
+    {{ m.run_pip(run.status) }}
+    {% if run.status.value == "running" %}
+    <form method="post" action="/sources/{{ run.source_id }}/abort"
+          onsubmit="return confirm('Abort this run?')">
+      <button class="btn btn-sm btn-danger">■ Abort</button>
+    </form>
+    {% endif %}
+  </div>
 </div>
 
 <div class="readout" style="margin-top:22px;grid-template-columns:repeat(4,1fr)">

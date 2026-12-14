@@ -64,7 +64,11 @@ def restore_to_host(
     if base not in src.parents and src != base:
         raise ValueError("path escapes snapshot root")
 
-    transport = ssh.build_transport(source.auth_method, source.secret_enc, port)
+    from .. import appsettings
+
+    transport = ssh.build_transport(
+        source.auth_method, source.secret_enc, port, appsettings.effective_ssh_options(source)
+    )
 
     argv = ["rsync", "-a", "--numeric-ids", "-e", transport.command]
     if dry_run:

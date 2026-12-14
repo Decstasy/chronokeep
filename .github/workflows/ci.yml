@@ -26,3 +26,12 @@ jobs:
         # rsync + ssh-keyscan ship on the ubuntu runner, so the hard-link
         # end-to-end tests run for real here too.
         run: pytest -q
+
+      - name: Migrations in sync with models
+        # Fails if someone changed a model but forgot `make revision`.
+        env:
+          CHRONOKEEP_DATA_DIR: /tmp/ckci/data
+          CHRONOKEEP_STORAGE_DIR: /tmp/ckci/backups
+        run: |
+          chronokeep migrate
+          alembic check

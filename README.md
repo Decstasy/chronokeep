@@ -26,9 +26,12 @@ more than one.
 - 🖥️ **Web admin** — a dashboard that shows each source's **retention ribbon**,
   health, dedup ratio, and run history at a glance.
 - ⏱️ **Per-source scheduling & retention** — a cron expression and a "keep N"
-  count per source; APScheduler runs them.
+  count per source; APScheduler runs them. Run on demand, or **abort** a run in
+  progress.
 - ↩️ **Guided restore** — browse any snapshot and push files back to any host;
   dry-run by default.
+- ⚙️ **Global + per-source SSH options** — set default `ssh -o` options once and
+  override them per host; tune run-log retention from a Settings page.
 - 🔐 **Pluggable auth** — local Argon2 users and LDAP.
 - 🔑 **Per-host SSH keys, encrypted at rest** — each source gets its own
   generated ed25519 keypair; private keys and passwords are stored
@@ -114,7 +117,18 @@ hard-link basis, so an interrupted run never corrupts the chain.
 | **Keep** | Retention — how many snapshots to keep. |
 | **Schedule** | Cron expression (UTC). |
 | **Auth method** | Managed SSH key / forwarded ssh-agent / password (legacy). |
-| **Advanced** | Destination subdir, one-file-system, bandwidth cap, timeout, extra rsync args, pre/post shell hooks. |
+| **Advanced** | Destination subdir, one-file-system, bandwidth cap, timeout, extra rsync args, **extra SSH options**, pre/post shell hooks. |
+
+When adding a host, the **Name** is mirrored into **SSH host** as you type (handy
+when the name is the FQDN) until you edit the host yourself.
+
+**Deleting a source + its backups** is only possible once its schedule is
+**disabled** (and it isn't mid-run); you're asked to confirm, and only that
+source's snapshot directory is removed.
+
+**Global defaults** live on the **Settings** page: default `ssh -o` options
+(a source's own options override them) and how many run-log records to keep per
+source (defaults to the snapshot retention; a higher value keeps logs longer).
 
 CLI equivalents:
 

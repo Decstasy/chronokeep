@@ -93,6 +93,8 @@ class Source(Base):
     bandwidth_limit_kbps: Mapped[int | None] = mapped_column(Integer, nullable=True)
     timeout_seconds: Mapped[int] = mapped_column(Integer, default=6 * 3600)
     extra_rsync_args: Mapped[list] = mapped_column(JSON, default=list)
+    # Extra ssh -o options for this source; blank falls back to the global default.
+    extra_ssh_options: Mapped[str | None] = mapped_column(Text, nullable=True)
     pre_hook: Mapped[str | None] = mapped_column(Text, nullable=True)
     post_hook: Mapped[str | None] = mapped_column(Text, nullable=True)
 
@@ -111,6 +113,7 @@ class RunStatus(str, enum.Enum):
     success = "success"
     failed = "failed"
     partial = "partial"  # rsync exit 23/24 — completed with some file-level errors
+    aborted = "aborted"  # cancelled by an operator
 
 
 class RunTrigger(str, enum.Enum):

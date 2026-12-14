@@ -44,8 +44,12 @@ def clean_db():
         shutil.rmtree(child, ignore_errors=True)
     for child in settings.ssh_dir.iterdir():
         child.unlink()
+    # Rebuild the schema the way the app does — through Alembic migrations, not
+    # create_all — so every test exercises the real migration path.
     models.Base.metadata.drop_all(dbmod.engine)
-    models.Base.metadata.create_all(dbmod.engine)
+    with dbmod.engine.begin() as conn:
+        conn.exec_driver_sql("DROP TABLE IF EXISTS alembic_version")
+    dbmod.init_db()
     yield
 
 
