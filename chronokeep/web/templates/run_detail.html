@@ -12,7 +12,7 @@
     {{ m.run_pip(run.status) }}
     {% if run.status.value == "running" %}
     <form method="post" action="/sources/{{ run.source_id }}/abort"
-          onsubmit="return confirm('Abort this run?')">
+          onsubmit="return confirm('Abort this run? The in-progress snapshot is discarded — at full retention this uses up the oldest snapshot.')">
       <button class="btn btn-sm btn-danger">■ Abort</button>
     </form>
     {% endif %}

@@ -73,7 +73,7 @@ def test_prune_run_logs_keeps_most_recent(db_session):
         ))
     db_session.commit()
 
-    _prune_run_logs(db_session, src.id, keep=3)
+    _prune_run_logs(db_session, src.id, keep=3, live_snapshots=set())
     db_session.commit()
 
     kept = db_session.query(BackupRun).filter(BackupRun.source_id == src.id).all()
@@ -94,3 +94,33 @@ def test_aborted_status_persists_through_migrated_schema(db_session):
     db_session.commit()
     db_session.expire_all()
     assert db_session.get(BackupRun, run.id).status == RunStatus.aborted
+
+
+def test_prune_keeps_logs_for_live_snapshots(db_session):
+    from datetime import timedelta
+
+    from chronokeep.engine.runner import _prune_run_logs
+
+    src = _mk_source(db_session)
+    now = datetime.now(UTC)
+    # Three OLD successful runs whose snapshots still exist on disk...
+    for i in range(3):
+        db_session.add(BackupRun(
+            source_id=src.id, trigger=RunTrigger.scheduled, status=RunStatus.success,
+            started_at=now - timedelta(hours=100 + i), snapshot_name=f"live{i}",
+        ))
+    # ...then three RECENT failures with no snapshot of their own.
+    for i in range(3):
+        db_session.add(BackupRun(
+            source_id=src.id, trigger=RunTrigger.scheduled, status=RunStatus.failed,
+            started_at=now - timedelta(hours=i), snapshot_name=None,
+        ))
+    db_session.commit()
+
+    # keep=3 would, naively, keep only the three recent failures and prune the
+    # successes — but their snapshots are live, so they must survive.
+    _prune_run_logs(db_session, src.id, keep=3, live_snapshots={"live0", "live1", "live2"})
+    db_session.commit()
+
+    names = {r.snapshot_name for r in db_session.query(BackupRun).filter_by(source_id=src.id)}
+    assert {"live0", "live1", "live2"} <= names

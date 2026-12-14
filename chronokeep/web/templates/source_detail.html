@@ -13,7 +13,7 @@
   <div style="display:flex;gap:10px;align-items:center">
     {% if state == 'running' %}
     <form method="post" action="/sources/{{ source.id }}/abort"
-          onsubmit="return confirm('Abort the running backup for {{ source.name }}?')">
+          onsubmit="return confirm('Abort the running backup for {{ source.name }}? The in-progress snapshot is discarded — at full retention this uses up the oldest snapshot.')">
       <button class="btn btn-danger">■ Abort run</button>
     </form>
     {% else %}

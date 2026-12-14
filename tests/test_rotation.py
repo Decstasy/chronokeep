@@ -128,3 +128,44 @@ def test_recycle_and_delete_keeps_mirror_correct(tmp_path):
     assert not (latest / "f0.txt").exists()  # --delete propagated
     assert (latest / "new.txt").exists()
     assert rotation.is_complete(latest)
+
+
+def test_incomplete_dir_is_recycled_before_a_good_snapshot():
+    # One dead (incomplete) dir among complete ones, under retention.
+    snaps = ["s4", "s3", "s2", "s1"]  # newest-first; s4 is the dead one
+    complete = ["s3", "s2", "s1"]
+    plan = rotation.plan_rotation(snaps, complete, retention=4, new_name="N")
+    assert plan.recycle_from == "s4"  # reuse the dead dir, not a real snapshot
+    assert "s4" not in plan.prune
+
+
+def test_leftover_dead_dirs_are_pruned():
+    snaps = ["s4", "s3", "s2", "s1"]
+    complete = ["s3", "s2"]  # s4 and s1 are dead
+    plan = rotation.plan_rotation(snaps, complete, retention=5, new_name="N")
+    assert plan.recycle_from == "s1"  # oldest dead dir recycled
+    assert "s4" in plan.prune  # the other dead dir is cleaned up
+
+
+@pytest.mark.rsync
+@pytest.mark.skipif(rsync_missing, reason="rsync not installed")
+def test_aborted_snapshot_slot_is_reclaimed(tmp_path):
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "f.txt").write_text("hi\n")
+    dest = tmp_path / "dest"
+    for d in (1, 2, 3):
+        _local_backup(src, dest, f"2026-02-0{d}T000000")  # 3 complete (retention=3)
+
+    # simulate an aborted run: a snapshot dir with no completion marker
+    dead = dest / "2026-02-04T000000"
+    dead.mkdir()
+    (dead / "partial.txt").write_text("x\n")
+    assert len(rotation.list_snapshots(dest)) == 4
+
+    _local_backup(src, dest, "2026-02-05T000000")  # next successful run
+
+    snaps = rotation.list_snapshots(dest)
+    assert len(snaps) == 3  # retention respected, dead dir didn't permanently cost a slot
+    assert all(rotation.is_complete(dest / s) for s in snaps)  # nothing unmarked survives
+    assert "2026-02-04T000000" not in snaps  # the dead dir was reclaimed

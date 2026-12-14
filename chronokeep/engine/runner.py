@@ -166,6 +166,10 @@ def run_backup(source_id: int, trigger: RunTrigger = RunTrigger.scheduled) -> in
             start_new_session=True,
         )
         _running_procs[run_id] = proc
+        # Close the race: an abort that arrived between Popen and registration
+        # wouldn't have found a process to kill — honour it now.
+        if run_id in _aborted_runs:
+            abort_run(run_id)
         try:
             stdout, stderr = proc.communicate(timeout=cfg.timeout_seconds + 60)
         except subprocess.TimeoutExpired:
@@ -223,24 +227,30 @@ def run_backup(source_id: int, trigger: RunTrigger = RunTrigger.scheduled) -> in
         # Prune run logs in a separate transaction: a failure here must not roll
         # back the status write above (that would recreate the stuck-'running' bug).
         try:
+            live = set(rotation.list_snapshots(dest_root))
             with session_scope() as db:
-                _prune_run_logs(db, source_id, appsettings.log_keep_for(cfg.retention))
+                _prune_run_logs(db, source_id, appsettings.log_keep_for(cfg.retention), live)
         except Exception:  # noqa: BLE001
             pass
     return run_id
 
 
-def _prune_run_logs(db, source_id: int, keep: int) -> None:
-    """Keep the ``keep`` most recent run records for a source; delete older ones."""
-    old = (
+def _prune_run_logs(db, source_id: int, keep: int, live_snapshots: set[str]) -> None:
+    """Trim run records for a source.
+
+    Keeps the ``keep`` most recent records, plus any record whose snapshot still
+    exists on disk — so we never drop the log for a snapshot you could restore.
+    """
+    runs = (
         db.query(BackupRun)
         .filter(BackupRun.source_id == source_id)
         .order_by(BackupRun.started_at.desc())
-        .offset(keep)
         .all()
     )
-    for run in old:
-        db.delete(run)
+    for i, run in enumerate(runs):
+        keep_it = i < keep or (run.snapshot_name and run.snapshot_name in live_snapshots)
+        if not keep_it:
+            db.delete(run)
 
 
 def reconcile_interrupted_runs() -> int:

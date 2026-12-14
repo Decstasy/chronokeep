@@ -96,28 +96,30 @@ def plan_rotation(
     """
     retention = max(1, retention)
     existing = list(snapshots_newest_first)
+    complete = set(complete_newest_first)
     link_dest = complete_newest_first[0] if complete_newest_first else None
+    # Incomplete dirs are the debris of failed/aborted runs — not real snapshots.
+    incomplete = [s for s in existing if s not in complete]  # newest-first
 
     recycle_from: str | None = None
-    prune: list[str] = []
-
-    # After this run we'll have `len(existing) + 1` snapshots (minus any recycle).
-    # Keep retention-1 of the existing ones alongside the new one.
-    if len(existing) >= retention:
+    if incomplete:
+        # Reuse a dead directory first (even under retention): this reclaims the
+        # slot a failed/aborted run left behind instead of eating a good snapshot.
+        recycle_from = incomplete[-1]  # the oldest dead dir
+    elif len(existing) >= retention:
         oldest = existing[-1]
         # Don't cannibalise our own hard-link basis unless it's the only option.
         if oldest != link_dest or len(existing) == 1:
             recycle_from = oldest
         else:
-            # Oldest == basis (can happen with odd marker states): recycle the
-            # next-oldest instead so link_dest survives the run.
             recycle_from = existing[-2] if len(existing) >= 2 else None
 
-        # Everything beyond the retention budget (excluding the one we recycle)
-        # is surplus and should be pruned after success.
-        survivors = [s for s in existing if s != recycle_from]
-        # we're about to add `new_name`, so keep retention-1 survivors; prune the rest
-        prune = survivors[retention - 1 :]
+    survivors = [s for s in existing if s != recycle_from]
+    # Prune: anything beyond the retention budget (the new snapshot takes one
+    # slot) PLUS any remaining dead directory, so debris never lingers.
+    over = survivors[retention - 1 :]
+    dead = [s for s in survivors if s not in complete]
+    prune = list(dict.fromkeys(over + dead))  # union, order-preserving
 
     return RotationPlan(
         new_name=new_name,
