@@ -167,6 +167,7 @@ h2.sect::first-letter { text-transform: uppercase; }
 .readout .lab { font-size: var(--t-xs); color: var(--faint); letter-spacing: 0.04em; }
 .readout .val { font-size: var(--t-lg); font-weight: 500; margin-top: 4px; }
 .readout .val.mono { font-size: var(--t-md); }
+.readout .sub { font-size: var(--t-xs); color: var(--muted); margin-top: 5px; }
 .readout .cellv.lead { background: linear-gradient(180deg, var(--panel-2), var(--panel)); }
 .readout .cellv.lead .val { color: var(--brass-2); }
 

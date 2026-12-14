@@ -30,13 +30,18 @@ def test_fresh_database_is_built_by_migrations(clean_db):
 
 
 def test_legacy_database_is_bridged_then_stamped(clean_db):
-    # Simulate a pre-Alembic DB: a bare `sources` table, no new columns, no
-    # alembic_version.
+    # Simulate a pre-Alembic DB: the tables a real old install had, but without the
+    # columns added since and without alembic_version. The bridge stamps the initial
+    # revision as applied, so every 0001-era table must already exist (later
+    # migrations ALTER them — 0002 touches sources, 0003 touches backup_runs).
     _wipe()
     with dbmod.engine.begin() as conn:
         conn.exec_driver_sql(
             "CREATE TABLE sources (id INTEGER PRIMARY KEY, name TEXT, slug TEXT, secret_ref TEXT)"
         )
+        conn.exec_driver_sql("CREATE TABLE backup_runs (id INTEGER PRIMARY KEY, source_id INTEGER)")
+        conn.exec_driver_sql("CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT)")
+        conn.exec_driver_sql("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT)")
 
     dbmod.init_db()
 

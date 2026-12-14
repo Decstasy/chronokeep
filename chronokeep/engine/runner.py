@@ -53,16 +53,34 @@ def _check_abort(run_id: int) -> None:
         raise _Aborted
 
 
-# These fields are always integers (counts / byte totals). rsync groups them with
-# a locale-dependent thousands separator — ',' in C/en, '.' in de, "'" in some —
-# so accept any of them and strip every non-digit before converting.
-_NUM_FILES_RE = re.compile(r"Number of regular files transferred:\s*([\d.,']+)")
-_TOTAL_SIZE_RE = re.compile(r"Total file size:\s*([\d.,']+)")
-_XFER_SIZE_RE = re.compile(r"Total transferred file size:\s*([\d.,']+)")
+# rsync --stats fields are integers grouped with a locale-dependent thousands
+# separator (',' in C/en, '.' in de, "'" in some), so accept any of them and strip
+# non-digits. Lines are anchored with ^ (re.M) because the labels share prefixes
+# ("Number of files" vs "Number of regular files transferred"). Only integer
+# counts/bytes are captured — locale-formatted decimals (throughput, speedup,
+# times) are skipped and derived for display instead, so the decimal separator
+# flipping between old (de) and new (C) logs can never corrupt stored data.
+_NUM = r"([\d.,']+)"
+_STAT_FIELDS: dict[str, re.Pattern[str]] = {
+    "total_files": re.compile(rf"^Number of files:\s*{_NUM}", re.M),
+    "created_files": re.compile(rf"^Number of created files:\s*{_NUM}", re.M),
+    "deleted_files": re.compile(rf"^Number of deleted files:\s*{_NUM}", re.M),
+    "num_files": re.compile(rf"^Number of regular files transferred:\s*{_NUM}", re.M),
+    "total_bytes": re.compile(rf"^Total file size:\s*{_NUM}", re.M),
+    "xfer_bytes": re.compile(rf"^Total transferred file size:\s*{_NUM}", re.M),
+    "literal_bytes": re.compile(rf"^Literal data:\s*{_NUM}", re.M),
+    "matched_bytes": re.compile(rf"^Matched data:\s*{_NUM}", re.M),
+    "bytes_sent": re.compile(rf"^Total bytes sent:\s*{_NUM}", re.M),
+    "bytes_received": re.compile(rf"^Total bytes received:\s*{_NUM}", re.M),
+}
+# The "(reg: N, dir: N, link: N, …)" breakdown on the "Number of files" line.
+_FILES_BREAKDOWN_RE = re.compile(r"^Number of files:\s*[\d.,']+\s*\(([^)]*)\)", re.M)
+_BREAKDOWN_PAIR_RE = re.compile(rf"(\w+):\s*{_NUM}")
 
 
-def _int(text: str) -> int:
-    return int(re.sub(r"\D", "", text))
+def _int(text: str) -> int | None:
+    digits = re.sub(r"\D", "", text)
+    return int(digits) if digits else None
 
 
 def _dest_root(source: Source) -> Path:
@@ -186,7 +204,12 @@ def run_backup(source_id: int, trigger: RunTrigger = RunTrigger.scheduled) -> in
         log_parts.append(stdout[-20000:])
         if stderr:
             log_parts.append("[stderr]\n" + stderr[-8000:])
-        stats = _parse_stats(stdout)
+        # Defensive: a parse hiccup must never skip finalize below (which would
+        # orphan a good snapshot). _parse_stats is best-effort, but guard anyway.
+        try:
+            stats = _parse_stats(stdout)
+        except Exception:  # noqa: BLE001
+            stats = {}
 
         if run_id in _aborted_runs:
             _aborted_runs.discard(run_id)
@@ -226,6 +249,10 @@ def run_backup(source_id: int, trigger: RunTrigger = RunTrigger.scheduled) -> in
             run.num_files = stats.get("num_files")
             run.total_bytes = stats.get("total_bytes")
             run.bytes_transferred = stats.get("xfer_bytes")
+            extended = {
+                k: v for k, v in stats.items() if k not in ("num_files", "total_bytes", "xfer_bytes")
+            }
+            run.stats_json = extended or None
             run.log = "\n".join(p for p in log_parts if p)
         # Prune run logs in a separate transaction: a failure here must not roll
         # back the status write above (that would recreate the stuck-'running' bug).
@@ -272,14 +299,25 @@ def reconcile_interrupted_runs() -> int:
         return len(stale)
 
 
-def _parse_stats(stdout: str) -> dict[str, int]:
-    out: dict[str, int] = {}
-    if m := _NUM_FILES_RE.search(stdout):
-        out["num_files"] = _int(m.group(1))
-    if m := _TOTAL_SIZE_RE.search(stdout):
-        out["total_bytes"] = _int(m.group(1))
-    if m := _XFER_SIZE_RE.search(stdout):
-        out["xfer_bytes"] = _int(m.group(1))
+def _parse_stats(stdout: str) -> dict:
+    """Parse rsync --stats output into integer fields. Best-effort, never raises."""
+    out: dict = {}
+    try:
+        for key, rx in _STAT_FIELDS.items():
+            if m := rx.search(stdout):
+                v = _int(m.group(1))
+                if v is not None:
+                    out[key] = v
+        if m := _FILES_BREAKDOWN_RE.search(stdout):
+            breakdown = {}
+            for kind, raw in _BREAKDOWN_PAIR_RE.findall(m.group(1)):
+                v = _int(raw)
+                if v is not None:
+                    breakdown[kind] = v
+            if breakdown:
+                out["breakdown"] = breakdown
+    except Exception:  # noqa: BLE001 — stats are cosmetic; never fail a run on a parse error
+        pass
     return out
 
 
@@ -304,8 +342,10 @@ def _merged_env(extra: dict | None):
     import os
 
     env = dict(os.environ)
-    # Force a deterministic locale so rsync's --stats numbers are plain integers
-    # (no locale-dependent thousands grouping to misparse).
+    # Force a deterministic locale so rsync's --stats numbers always group the same
+    # way (C groups with ',', which the parser handles) rather than following the
+    # host locale (e.g. de_DE groups with '.'). Only the rsync subprocess is
+    # affected; user hooks run via _run_hook without this.
     env["LC_ALL"] = "C"
     env["LANG"] = "C"
     if extra:

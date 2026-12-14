@@ -26,7 +26,22 @@ def _fmt_bytes(n: int | None) -> str:
     return f"{val:.1f} PiB"
 
 
+def _fmt_rate(bps: float | None) -> str:
+    if not bps:
+        return "—"
+    return _fmt_bytes(int(bps)) + "/s"
+
+
+def _group(n: int | None) -> str:
+    """Thousands-grouped integer, e.g. 1234567 -> '1,234,567'."""
+    if n is None:
+        return "—"
+    return f"{n:,}"
+
+
 templates.env.filters["filesizeformat_bin"] = _fmt_bytes
+templates.env.filters["rate"] = _fmt_rate
+templates.env.filters["intgroup"] = _group
 
 
 def current_user(request: Request, db: Session = Depends(get_db)) -> User | None:

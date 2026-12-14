@@ -42,17 +42,37 @@ now = datetime(2026, 12, 13, 2, 14)
 
 
 def run(sid, rid, status, mins_ago, dur, xfer, snap, name, link_dest=None, log=""):
+    total = xfer * 40
+    reg = int(xfer / 900)
+    sent = max(xfer // 2000, 1)
+    recv = xfer + xfer // 400
+    net = sent + recv
+    stats = {
+        "total_files": reg + 440,
+        "created_files": reg,
+        "deleted_files": 0,
+        "literal_bytes": xfer,
+        "matched_bytes": 0,
+        "bytes_sent": sent,
+        "bytes_received": recv,
+        "breakdown": {"reg": reg, "dir": 380, "link": 60},
+    }
     return NS(
         id=rid,
         source_id=sid,
         source=NS(name=name),
+        trigger=NS(value="manual"),
         status=status,
         started_at=now - timedelta(minutes=mins_ago),
         finished_at=now - timedelta(minutes=mins_ago) + timedelta(seconds=dur),
         duration_seconds=float(dur),
         bytes_transferred=xfer,
-        total_bytes=xfer * 40,
-        num_files=int(xfer / 900),
+        total_bytes=total,
+        num_files=reg,
+        stats=stats,
+        network_bytes=net,
+        throughput_bps=(net / dur if dur else None),
+        unchanged_bytes=max(total - xfer, 0),
         snapshot_name=snap,
         link_dest_name=link_dest,
         recycled_from=("2026-12-06T020000" if link_dest else None),

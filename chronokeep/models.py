@@ -143,6 +143,10 @@ class BackupRun(Base):
     bytes_transferred: Mapped[int | None] = mapped_column(Integer, nullable=True)
     total_bytes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     num_files: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Extra rsync --stats fields (counts/bytes) that don't warrant their own column:
+    # total_files, created_files, deleted_files, literal_bytes, matched_bytes,
+    # bytes_sent, bytes_received, breakdown{reg,dir,link,…}. All integers.
+    stats_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     log: Mapped[str] = mapped_column(Text, default="")
 
     @property
@@ -150,6 +154,35 @@ class BackupRun(Base):
         if self.finished_at and self.started_at:
             return (self.finished_at - self.started_at).total_seconds()
         return None
+
+    @property
+    def stats(self) -> dict:
+        """Extended stats as a dict (empty when absent)."""
+        return self.stats_json or {}
+
+    @property
+    def network_bytes(self) -> int | None:
+        """Actual bytes over the wire this run (sent + received)."""
+        s = self.stats
+        sent, recv = s.get("bytes_sent"), s.get("bytes_received")
+        if sent is None or recv is None:
+            return None
+        return sent + recv
+
+    @property
+    def throughput_bps(self) -> float | None:
+        """Derived transfer rate (bytes/sec) — not parsed, to stay locale-safe."""
+        net, dur = self.network_bytes, self.duration_seconds
+        if not net or not dur:
+            return None
+        return net / dur
+
+    @property
+    def unchanged_bytes(self) -> int | None:
+        """Source data NOT transferred (already present / hard-linked)."""
+        if self.total_bytes is None or self.bytes_transferred is None:
+            return None
+        return max(self.total_bytes - self.bytes_transferred, 0)
 
 
 class Setting(Base):

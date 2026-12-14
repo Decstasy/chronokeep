@@ -3,10 +3,13 @@
 {% block content %}
 {% if run.status.value == "running" %}<meta http-equiv="refresh" content="4">{% endif %}
 
+{% set st = run.stats %}
+{% set bd = st.get('breakdown') or {} %}
 <div class="row-between">
   <div class="fleet-id">
     <a href="/sources/{{ run.source_id }}" class="eyebrow">← {{ run.source.name }}</a>
     <span class="name" style="font-size:var(--t-lg);margin-top:2px">Run #{{ run.id }}</span>
+    <div class="eyebrow mono">{{ run.trigger.value }} · exit {{ run.rsync_exit_code if run.rsync_exit_code is not none else '—' }} · {{ run.started_at.strftime('%Y-%m-%d %H:%M') }}</div>
   </div>
   <div style="display:flex;gap:12px;align-items:center">
     {{ m.run_pip(run.status) }}
@@ -24,10 +27,30 @@
   <div class="cellv"><div class="lab">Hard-linked from</div><div class="val mono" style="font-size:var(--t-sm)">{{ run.link_dest_name or 'full copy' }}</div></div>
   <div class="cellv"><div class="lab">Recycled dir</div><div class="val mono" style="font-size:var(--t-sm)">{{ run.recycled_from or '—' }}</div></div>
   <div class="cellv"><div class="lab">Duration</div><div class="val">{{ m.duration(run) }}</div></div>
-  <div class="cellv"><div class="lab">Files transferred</div><div class="val mono">{{ run.num_files if run.num_files is not none else '—' }}</div></div>
-  <div class="cellv"><div class="lab">Transferred</div><div class="val">{{ run.bytes_transferred|filesizeformat_bin }}</div></div>
-  <div class="cellv"><div class="lab">Source total</div><div class="val">{{ run.total_bytes|filesizeformat_bin }}</div></div>
-  <div class="cellv"><div class="lab">rsync exit</div><div class="val mono">{{ run.rsync_exit_code if run.rsync_exit_code is not none else '—' }}</div></div>
+</div>
+
+<h2 class="sect">Files</h2>
+<div class="readout" style="grid-template-columns:repeat(4,1fr)">
+  <div class="cellv lead">
+    <div class="lab">In tree</div>
+    <div class="val mono">{{ st.get('total_files')|intgroup }}</div>
+    {% if bd %}<div class="sub mono">{{ bd.get('reg')|intgroup }} reg · {{ bd.get('dir')|intgroup }} dir · {{ bd.get('link')|intgroup }} link</div>{% endif %}
+  </div>
+  <div class="cellv"><div class="lab">Transferred</div><div class="val mono">{{ run.num_files|intgroup }}</div></div>
+  <div class="cellv"><div class="lab">Created</div><div class="val mono">{{ st.get('created_files')|intgroup }}</div></div>
+  <div class="cellv"><div class="lab">Deleted</div><div class="val mono">{{ st.get('deleted_files')|intgroup }}</div></div>
+</div>
+
+<h2 class="sect">Data</h2>
+<div class="readout" style="grid-template-columns:repeat(4,1fr)">
+  <div class="cellv lead"><div class="lab">Source total</div><div class="val">{{ run.total_bytes|filesizeformat_bin }}</div></div>
+  <div class="cellv"><div class="lab">New on disk</div><div class="val">{{ run.bytes_transferred|filesizeformat_bin }}</div></div>
+  <div class="cellv"><div class="lab">Unchanged (hard-linked)</div><div class="val">{{ run.unchanged_bytes|filesizeformat_bin }}</div></div>
+  <div class="cellv">
+    <div class="lab">Over the wire</div>
+    <div class="val">{{ run.network_bytes|filesizeformat_bin }}</div>
+    <div class="sub mono">{{ run.throughput_bps|rate }} · ↓{{ st.get('bytes_received')|filesizeformat_bin }} ↑{{ st.get('bytes_sent')|filesizeformat_bin }}</div>
+  </div>
 </div>
 
 <h2 class="sect">Transcript</h2>

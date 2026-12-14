@@ -7,32 +7,76 @@ from datetime import UTC, datetime
 from chronokeep.engine.runner import _parse_stats, reconcile_interrupted_runs
 from chronokeep.models import AuthMethod, BackupRun, RunStatus, RunTrigger, Source
 
+# Real --stats from a German-locale rsync ('.' groups thousands, ',' is decimal).
+_DE_STATS = """\
+Number of files: 50.707 (reg: 44.629, dir: 5.437, link: 641)
+Number of created files: 50.707 (reg: 44.629, dir: 5.437, link: 641)
+Number of deleted files: 0
+Number of regular files transferred: 44.629
+Total file size: 1.957.557.049 bytes
+Total transferred file size: 1.957.531.712 bytes
+Literal data: 1.957.531.712 bytes
+Matched data: 0 bytes
+File list size: 2.264.306
+File list generation time: 0,001 seconds
+Total bytes sent: 880.717
+Total bytes received: 1.961.875.583
 
-def test_parse_stats_plain_integers():
-    stats = _parse_stats(
-        "Number of regular files transferred: 44629\n"
-        "Total file size: 1957557049 bytes\n"
-        "Total transferred file size: 1957531712 bytes\n"
-    )
-    assert stats == {
-        "num_files": 44629,
-        "total_bytes": 1957557049,
-        "xfer_bytes": 1957531712,
-    }
+sent 880.717 bytes  received 1.961.875.583 bytes  42.209.812,90 bytes/sec
+total size is 1.957.557.049  speedup is 1,00
+"""
+
+# Real --stats from an LC_ALL=C rsync 3.2.7 (','-grouped, deterministic).
+_C_STATS = """\
+Number of files: 1,501 (reg: 1,500, dir: 1)
+Number of created files: 1,500 (reg: 1,500)
+Number of deleted files: 0
+Number of regular files transferred: 1,500
+Total file size: 3,000,000 bytes
+Total transferred file size: 3,000,000 bytes
+Literal data: 3,000,000 bytes
+Matched data: 0 bytes
+Total bytes sent: 3,095,845
+Total bytes received: 28,519
+"""
 
 
-def test_parse_stats_locale_grouped_numbers():
-    # Real output from a German-locale rsync: '.' groups thousands, ',' is decimal.
-    stats = _parse_stats(
-        "Number of regular files transferred: 44.629\n"
-        "Total file size: 1.957.557.049 bytes\n"
-        "Total transferred file size: 1.957.531.712 bytes\n"
-    )
-    assert stats == {
-        "num_files": 44629,
-        "total_bytes": 1957557049,
-        "xfer_bytes": 1957531712,
-    }
+def test_parse_stats_de_locale_full():
+    s = _parse_stats(_DE_STATS)
+    assert s["num_files"] == 44629
+    assert s["total_bytes"] == 1957557049
+    assert s["xfer_bytes"] == 1957531712
+    assert s["total_files"] == 50707
+    assert s["created_files"] == 50707
+    assert s["deleted_files"] == 0
+    assert s["literal_bytes"] == 1957531712
+    assert s["matched_bytes"] == 0
+    assert s["bytes_sent"] == 880717
+    assert s["bytes_received"] == 1961875583
+    assert s["breakdown"] == {"reg": 44629, "dir": 5437, "link": 641}
+
+
+def test_parse_stats_c_locale_full():
+    s = _parse_stats(_C_STATS)
+    assert s["total_files"] == 1501
+    assert s["num_files"] == 1500
+    assert s["total_bytes"] == 3000000
+    assert s["bytes_sent"] == 3095845
+    assert s["bytes_received"] == 28519
+    assert s["breakdown"] == {"reg": 1500, "dir": 1}
+
+
+def test_parse_stats_does_not_confuse_prefixed_labels():
+    # "Number of files" must not be captured by the "regular files transferred" rule.
+    s = _parse_stats(_C_STATS)
+    assert s["total_files"] != s["num_files"]
+
+
+def test_parse_stats_never_raises_on_junk():
+    assert _parse_stats("") == {}
+    assert _parse_stats("garbage\x00\nTotal file size: not-a-number bytes") == {}
+    # Truncated mid-number line still yields nothing bogus.
+    assert _parse_stats("Total bytes received: ") == {}
 
 
 def test_reconcile_marks_orphaned_running_as_failed(db_session):
