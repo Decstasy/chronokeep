@@ -53,13 +53,16 @@ def _check_abort(run_id: int) -> None:
         raise _Aborted
 
 
-_NUM_FILES_RE = re.compile(r"Number of regular files transferred:\s*([\d,]+)")
-_TOTAL_SIZE_RE = re.compile(r"Total file size:\s*([\d,]+)")
-_XFER_SIZE_RE = re.compile(r"Total transferred file size:\s*([\d,]+)")
+# These fields are always integers (counts / byte totals). rsync groups them with
+# a locale-dependent thousands separator — ',' in C/en, '.' in de, "'" in some —
+# so accept any of them and strip every non-digit before converting.
+_NUM_FILES_RE = re.compile(r"Number of regular files transferred:\s*([\d.,']+)")
+_TOTAL_SIZE_RE = re.compile(r"Total file size:\s*([\d.,']+)")
+_XFER_SIZE_RE = re.compile(r"Total transferred file size:\s*([\d.,']+)")
 
 
 def _int(text: str) -> int:
-    return int(text.replace(",", ""))
+    return int(re.sub(r"\D", "", text))
 
 
 def _dest_root(source: Source) -> Path:
@@ -300,10 +303,13 @@ def _run_hook(hook: str | None, log: list[str], label: str) -> None:
 def _merged_env(extra: dict | None):
     import os
 
-    if not extra:
-        return None
     env = dict(os.environ)
-    env.update(extra)
+    # Force a deterministic locale so rsync's --stats numbers are plain integers
+    # (no locale-dependent thousands grouping to misparse).
+    env["LC_ALL"] = "C"
+    env["LANG"] = "C"
+    if extra:
+        env.update(extra)
     return env
 
 

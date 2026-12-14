@@ -4,8 +4,35 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from chronokeep.engine.runner import reconcile_interrupted_runs
+from chronokeep.engine.runner import _parse_stats, reconcile_interrupted_runs
 from chronokeep.models import AuthMethod, BackupRun, RunStatus, RunTrigger, Source
+
+
+def test_parse_stats_plain_integers():
+    stats = _parse_stats(
+        "Number of regular files transferred: 44629\n"
+        "Total file size: 1957557049 bytes\n"
+        "Total transferred file size: 1957531712 bytes\n"
+    )
+    assert stats == {
+        "num_files": 44629,
+        "total_bytes": 1957557049,
+        "xfer_bytes": 1957531712,
+    }
+
+
+def test_parse_stats_locale_grouped_numbers():
+    # Real output from a German-locale rsync: '.' groups thousands, ',' is decimal.
+    stats = _parse_stats(
+        "Number of regular files transferred: 44.629\n"
+        "Total file size: 1.957.557.049 bytes\n"
+        "Total transferred file size: 1.957.531.712 bytes\n"
+    )
+    assert stats == {
+        "num_files": 44629,
+        "total_bytes": 1957557049,
+        "xfer_bytes": 1957531712,
+    }
 
 
 def test_reconcile_marks_orphaned_running_as_failed(db_session):
