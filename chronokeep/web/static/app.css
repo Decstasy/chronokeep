@@ -128,7 +128,7 @@ h2.sect::first-letter { text-transform: uppercase; }
   width: 12px; min-width: 12px; height: 30px; border-radius: 2px;
   background: var(--line);
 }
-.cell.empty { background: transparent; box-shadow: inset 0 0 0 1px var(--line); opacity: 0.55; height: 30px; }
+.cell.blank { background: transparent; box-shadow: inset 0 0 0 1px var(--line); opacity: 0.55; height: 30px; }
 .cell.fill  { background: color-mix(in srgb, var(--s, var(--idle)) 62%, var(--panel)); }
 .cell.newest {
   background: var(--brass);

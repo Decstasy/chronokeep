@@ -32,6 +32,6 @@
     <span class="cell fill{{ ' newest' if is_newest }}{{ ' recycle' if is_recycle }}"></span>
   {% endfor %}
   {% if running %}<span class="cell writing"></span>{% endif %}
-  {% for _ in range(empties) %}<span class="cell empty"></span>{% endfor %}
+  {% for _ in range(empties) %}<span class="cell blank"></span>{% endfor %}
 </div>
 {%- endmacro %}
