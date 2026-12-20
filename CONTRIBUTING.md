@@ -80,9 +80,11 @@ stays unit-testable without a filesystem.
 chronokeep/
 ├── config.py            # env-driven settings (CHRONOKEEP_* via pydantic)
 ├── db.py                # SQLAlchemy engine/session; applies Alembic at startup
-├── models.py            # Source, BackupRun, User, Setting
+├── models.py            # Source, BackupRun, User, Setting, Organization/Group/Membership
 ├── migrations/          # Alembic env + versioned schema migrations
 ├── crypto.py            # Fernet encrypt/decrypt for secrets at rest
+├── settings_keys.py     # typed registry of inheritable host settings (+ privileged flags)
+├── settings_resolve.py  # resolve effective host settings: global→org→group→host
 ├── appsettings.py       # runtime-editable global settings (key/value table)
 ├── scheduler.py         # APScheduler: one cron job per enabled source
 ├── cli.py               # `chronokeep` CLI (serve, backup, genkey, …)
@@ -126,6 +128,11 @@ CHRONOKEEP_DATA_DIR=./data CHRONOKEEP_STORAGE_DIR=./backups uv run chronokeep se
 On first run the app sends you to `/setup` to create an admin and generate the
 SSH key. Configuration is entirely via `CHRONOKEEP_*` environment variables —
 see `.env.example` and `config.py`.
+
+> ⚠️ **Never point `--reload` at a production data directory.** `make run` uses
+> uvicorn reload; every save re-runs `alembic upgrade head` against that DB and
+> can restart the process mid-run. Develop against a scratch `CHRONOKEEP_DATA_DIR`,
+> not your real `./data`.
 
 ---
 
@@ -203,7 +210,7 @@ in `templates/macros.html`.
 
 | You want to… | Touch |
 |---|---|
-| Add a per-source setting | `models.py` (column) → `routes/sources.py::_apply_form` → `templates/source_form.html` → use it in `engine/runner.py::build_rsync_command` |
+| Add an inheritable host setting | add a `SettingKey` to `settings_keys.py` (name, type, default, and `privileged=True` if it can run commands) → read it off `source.<name>` in `engine/runner.py` (the model resolves it) → surface it in `routes/sources.py::_apply_form` + `templates/source_form.html`. **Don't** add a column: inheritable settings live in each level's `settings_json` and resolve global→org→group→host. |
 | Add an auth backend | `auth/` (new module) → wire into `auth/service.py::authenticate` → config in `config.py` |
 | Add a secret backend | `secrets/resolver.py` |
 | Add a global setting | `appsettings.py` (key + accessor) → `routes/settings.py` + `templates/settings.html` |
@@ -226,8 +233,15 @@ make revision m="add source tags"  # generate from model changes, THEN read it
 
 Always open the generated file and check it before committing — autogenerate is
 a good first draft, not gospel (it can miss renames, data moves, server
-defaults). Migrations ship inside the package, so they're available in the
-container too. Use a stable `NNNN_description.py` filename.
+defaults). Anything that **moves data** (backfilling a new column, lifting old
+columns into `settings_json`, etc.) must be **hand-written** and verified to
+preserve meaning — ideally against a copy of a real database. Migrations ship
+inside the package, so they're available in the container too. Use a stable
+`NNNN_description.py` filename.
+
+CI runs **`uv run alembic check`**: the models and the migration head must
+agree, so a model change without a matching migration (or vice versa) fails the
+build. Run it locally before pushing.
 
 ---
 

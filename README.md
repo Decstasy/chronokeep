@@ -24,10 +24,16 @@ more than one.
 - ♻️ **Recycle, don't delete** — the oldest snapshot is *renamed* (O(1)) into the
   new one instead of a slow `rm -rf`, exactly as the original design intended.
 - 🖥️ **Web admin** — a dashboard that shows each source's **retention ribbon**,
-  health, dedup ratio, and run history at a glance.
+  health, dedup ratio, and run history at a glance, with fleet-wide disk
+  totals and live search / filter / sort built for hundreds of hosts.
 - ⏱️ **Per-source scheduling & retention** — a cron expression and a "keep N"
   count per source; APScheduler runs them. Run on demand, or **abort** a run in
   progress.
+- 📈 **Live run progress** — a triggered run shows its phase, percent, transfer
+  rate and files-to-go in real time; the fleet and run pages auto-refresh while
+  anything is running and settle the moment it finishes.
+- 🌓 **Dark or light** — a one-click theme toggle in the top bar (dark by
+  default), remembered per browser.
 - ↩️ **Guided restore** — browse any snapshot and push files back to any host;
   dry-run by default.
 - ⚙️ **Global + per-source SSH options** — set default `ssh -o` options once and
@@ -69,6 +75,16 @@ Hit **Test SSH & pin host key**, then **Run now**.
 pip install .            # needs rsync + openssh-client on the host
 export CHRONOKEEP_DATA_DIR=./data CHRONOKEEP_STORAGE_DIR=./backups
 chronokeep serve         # web admin + scheduler on :8080
+```
+
+### Upgrading
+
+Schema migrations are applied automatically on start (and a pre-Alembic
+database is bridged in place — no wipe needed). Migrations only move forward,
+so **back up `data/chronokeep.db` before upgrading** to a new version:
+
+```bash
+cp data/chronokeep.db data/chronokeep.db.bak      # then pull/redeploy
 ```
 
 ---
@@ -185,6 +201,11 @@ See `.env.example` for every setting.
   `rrsync -ro /` via a forced `command=`.
 - Password auth (`sshpass`) is supported for legacy hosts but discouraged —
   prefer keys or agent forwarding.
+- **Pre/post hooks and some advanced options execute on the Chronokeep host.**
+  A source's pre/post shell hooks run on the backup server, and `extra SSH
+  options` / `extra rsync args` can carry command-executing flags (e.g.
+  `ProxyCommand`, `--rsh`). Treat the ability to edit a source as equivalent to
+  shell access on the server, and restrict who can.
 
 Full deployment guidance and the vulnerability-reporting process are in
 [SECURITY.md](SECURITY.md).
@@ -201,7 +222,8 @@ htmx + hand-written CSS ("Night Watch" console), self-hosted fonts — offline, 
 ```
 
 - **`engine/rotation.py`** — pure, unit-tested rotation planner + filesystem ops.
-- **`engine/runner.py`** — builds & runs rsync, parses `--stats`, records runs.
+- **`engine/runner.py`** — builds & runs rsync, streams live progress, parses
+  `--stats`, records runs.
 - **`engine/restore.py`** — sandboxed snapshot browsing + restore.
 - **`engine/ssh.py`** — ed25519 keygen, known_hosts pinning, transport command.
 - **`scheduler.py`** — one cron job per enabled source.
@@ -224,6 +246,16 @@ make preview     # render the UI with fixture data, no DB/auth needed
 
 See **[CONTRIBUTING.md](CONTRIBUTING.md)** for the architecture tour, the test
 layout, and how to make common changes.
+
+---
+
+## Roadmap
+
+Groundwork is in place for **organizations / groups / hosts** with inheritable
+SSH and rsync settings (most-specific wins) and a scoped **role-based access**
+model (admin / operator / viewer). These are not user-facing yet — today
+Chronokeep runs as a single-admin tool and every source lives under one default
+organization. Broader Vault-backed source secrets are also planned.
 
 ---
 
