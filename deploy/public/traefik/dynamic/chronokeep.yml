@@ -1,0 +1,50 @@
+# Traefik dynamic configuration (file provider). Go-templated: {{ env "…" }}
+# is resolved by Traefik from its own environment at load time.
+http:
+  routers:
+    # /login is rate-limited on its own router (higher priority wins the match).
+    chronokeep-login:
+      rule: "Host(`{{ env "CHRONOKEEP_DOMAIN" }}`) && Path(`/login`)"
+      priority: 100
+      entryPoints: [websecure]
+      service: chronokeep
+      middlewares: [security-headers, login-ratelimit]
+      tls:
+        certResolver: le
+
+    chronokeep:
+      rule: "Host(`{{ env "CHRONOKEEP_DOMAIN" }}`)"
+      entryPoints: [websecure]
+      service: chronokeep
+      middlewares: [security-headers]
+      tls:
+        certResolver: le
+
+  services:
+    chronokeep:
+      loadBalancer:
+        servers:
+          - url: "http://chronokeep:8080"
+
+  middlewares:
+    security-headers:
+      headers:
+        # HSTS: 180 days, no preload / no includeSubDomains (opt into those only
+        # once you're certain every subdomain is HTTPS-only and you mean it).
+        stsSeconds: 15552000
+        contentTypeNosniff: true
+        referrerPolicy: "strict-origin-when-cross-origin"
+        frameDeny: true
+        # No Content-Security-Policy: the UI uses an inline theme <script> and a
+        # few inline on* handlers; a strict CSP would break them.
+
+    login-ratelimit:
+      rateLimit:
+        # ~12 requests/min with a burst of 20, keyed per client IP. Tune to taste.
+        average: 12
+        period: 1m
+        burst: 20
+        # Behind a CDN/extra proxy, set depth to trust the right X-Forwarded-For hop:
+        # sourceCriterion:
+        #   ipStrategy:
+        #     depth: 1
