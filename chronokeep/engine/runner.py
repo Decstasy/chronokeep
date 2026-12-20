@@ -292,8 +292,10 @@ def run_backup(source_id: int, trigger: RunTrigger = RunTrigger.scheduled) -> in
         # thread waits with a wall-clock timeout backing up rsync's own --timeout.
         out_lines: list[str] = []
         err_chunks: list[str] = []
-        t_out = threading.Thread(target=_pump_stdout, args=(proc.stdout, run_id, out_lines))
-        t_err = threading.Thread(target=_drain, args=(proc.stderr, err_chunks))
+        t_out = threading.Thread(
+            target=_pump_stdout, args=(proc.stdout, run_id, out_lines), daemon=True
+        )
+        t_err = threading.Thread(target=_drain, args=(proc.stderr, err_chunks), daemon=True)
         t_out.start()
         t_err.start()
         try:
