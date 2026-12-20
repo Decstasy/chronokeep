@@ -113,12 +113,42 @@ class Group(Base):
     org_id: Mapped[int] = mapped_column(
         ForeignKey("organizations.id", ondelete="CASCADE"), index=True
     )
+    # Optional parent group, for nesting. Always within the same org. SET NULL on
+    # delete promotes orphans to top-level; the service layer refuses to delete a
+    # group that still has children or hosts, so that path is defensive only.
+    parent_id: Mapped[int | None] = mapped_column(
+        ForeignKey("groups.id", ondelete="SET NULL", name="fk_groups_parent_id"),
+        nullable=True,
+        index=True,
+    )
     name: Mapped[str] = mapped_column(String(128))
     slug: Mapped[str] = mapped_column(String(128), index=True)
     settings_json: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
     organization: Mapped[Organization] = relationship(back_populates="groups")
+    parent: Mapped[Group | None] = relationship(
+        "Group", remote_side=lambda: [Group.id], back_populates="children"
+    )
+    children: Mapped[list[Group]] = relationship("Group", back_populates="parent")
+
+    def ancestor_chain(self) -> list[Group]:
+        """This group's lineage, root first, ending with itself.
+
+        Cycle- and depth-safe: a corrupt parent loop can't hang the walk.
+        """
+        chain: list[Group] = []
+        seen: set[int] = set()
+        node: Group | None = self
+        while node is not None and len(chain) < 64:
+            if node.id is not None and node.id in seen:
+                break
+            chain.append(node)
+            if node.id is not None:
+                seen.add(node.id)
+            node = node.parent
+        chain.reverse()
+        return chain
 
 
 class Membership(Base):

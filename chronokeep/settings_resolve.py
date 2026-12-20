@@ -15,11 +15,24 @@ def resolve(
     *,
     org: dict | None = None,
     group: dict | None = None,
+    groups: list[dict] | None = None,
     global_overrides: dict | None = None,
 ) -> dict:
-    """Merge raw override maps into one effective settings dict."""
+    """Merge raw override maps into one effective settings dict.
+
+    ``groups`` is the ordered group chain, least specific first (root group down
+    to the host's own group); a nested child's overrides win over its parent's.
+    ``group`` is the single-group shorthand, kept for callers that don't nest.
+    """
+    chain: list[dict | None] = [global_overrides, org]
+    if groups:
+        chain.extend(groups)
+    elif group:
+        chain.append(group)
+    chain.append(host)
+
     merged = dict(DEFAULTS)
-    for layer in (global_overrides, org, group, host):
+    for layer in chain:
         if not layer:
             continue
         for name, value in layer.items():
@@ -48,17 +61,18 @@ def resolve_source(source) -> dict:
     builds one without a session): a relationship that can't be loaded simply
     falls back to the host overrides plus defaults.
     """
-    org = group = None
+    org = None
+    groups: list[dict] = []
     try:
         if getattr(source, "organization_id", None) and source.organization is not None:
             org = source.organization.settings_json
         if getattr(source, "group_id", None) and source.group is not None:
-            group = source.group.settings_json
+            groups = [g.settings_json or {} for g in source.group.ancestor_chain()]
     except Exception:  # noqa: BLE001 — detached/unloaded relationship: use host + defaults
         pass
     return resolve(
         getattr(source, "settings_json", None) or {},
         org=org,
-        group=group,
+        groups=groups,
         global_overrides=_global_layer(),
     )

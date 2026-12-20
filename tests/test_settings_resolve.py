@@ -33,6 +33,53 @@ def test_org_applies_when_host_and_group_silent():
     assert r["ssh_user"] == "backup"
 
 
+def test_nested_group_chain_layers_root_to_leaf():
+    # groups=[root, ..., leaf]: a nested child's overrides beat its parent's,
+    # and any group beats the org.
+    r = resolve(
+        {},
+        org={"ssh_user": "svc", "retention": 7},
+        groups=[
+            {"retention": 30, "ssh_user": "team"},  # root group
+            {"retention": 90},  # child group
+        ],
+    )
+    assert r["retention"] == 90  # leaf group beats root group + org
+    assert r["ssh_user"] == "team"  # root group beats org; leaf silent
+
+
+def test_host_beats_the_whole_group_chain():
+    r = resolve(
+        {"retention": 5},
+        org={"retention": 7},
+        groups=[{"retention": 30}, {"retention": 90}],
+    )
+    assert r["retention"] == 5
+
+
+def test_ancestor_chain_orders_root_first():
+    from chronokeep.models import Group
+
+    root = Group(id=1, name="root")
+    mid = Group(id=2, name="mid")
+    mid.parent = root
+    leaf = Group(id=3, name="leaf")
+    leaf.parent = mid
+    assert [g.name for g in leaf.ancestor_chain()] == ["root", "mid", "leaf"]
+
+
+def test_ancestor_chain_survives_a_corrupt_cycle():
+    from chronokeep.models import Group
+
+    a = Group(id=1, name="a")
+    b = Group(id=2, name="b")
+    a.parent = b
+    b.parent = a  # corrupt parent loop must not hang the walk
+    names = [g.name for g in a.ancestor_chain()]
+    assert set(names) == {"a", "b"}
+    assert len(names) == 2
+
+
 def test_lists_replace_not_merge():
     r = resolve({"exclude_patterns": ["*.tmp"]}, org={"exclude_patterns": ["*.log", "*.bak"]})
     assert r["exclude_patterns"] == ["*.tmp"]
