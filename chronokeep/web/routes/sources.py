@@ -13,6 +13,7 @@ from ... import crypto, scheduler
 from ...db import get_db
 from ...engine import ssh
 from ...models import AuthMethod, Organization, Source
+from ...settings_keys import DEFAULTS
 from ..deps import require_admin, require_user, templates
 
 router = APIRouter()
@@ -66,6 +67,17 @@ def _apply_auth(source: Source, auth: AuthMethod, form: dict) -> None:
         source.secret_enc = None
 
 
+def _set_inherited(source: Source, key: str, value) -> None:
+    """Record ``value`` as a host override, or clear it so the key inherits from
+    group/org/global when it just equals the built-in default. Keeping defaults
+    out of ``settings_json`` is what lets inheritance work (e.g. a blank SSH
+    options field must fall through to the fleet-wide value, not pin ``None``)."""
+    if value == DEFAULTS[key]:
+        source.clear_override(key)
+    else:
+        source.set_override(key, value)
+
+
 def _apply_form(source: Source, form: dict) -> None:
     source.name = form["name"].strip()
     if not source.slug:
@@ -73,23 +85,22 @@ def _apply_form(source: Source, form: dict) -> None:
     source.dest_subdir = (form.get("dest_subdir") or "").strip() or source.slug
     source.enabled = form.get("enabled") == "on"
     source.ssh_host = form["ssh_host"].strip()
-    source.ssh_port = int(form.get("ssh_port") or 22)
-    source.ssh_user = (form.get("ssh_user") or "root").strip()
     source.auth_method = AuthMethod(form.get("auth_method") or "key")
     _apply_auth(source, source.auth_method, form)
-    source.include_paths = _lines(form.get("include_paths", ""))
-    source.exclude_patterns = _lines(form.get("exclude_patterns", ""))
-    source.one_file_system = form.get("one_file_system") == "on"
-    source.retention = max(1, int(form.get("retention") or 7))
-    source.schedule_cron = (form.get("schedule_cron") or "0 2 * * *").strip()
-    source.bandwidth_limit_kbps = (
-        int(form["bandwidth_limit_kbps"]) if form.get("bandwidth_limit_kbps") else None
-    )
-    source.timeout_seconds = int(form.get("timeout_seconds") or 21600)
-    source.extra_rsync_args = _lines(form.get("extra_rsync_args", ""))
-    source.extra_ssh_options = (form.get("extra_ssh_options") or "").strip() or None
-    source.pre_hook = (form.get("pre_hook") or "").strip() or None
-    source.post_hook = (form.get("post_hook") or "").strip() or None
+    bw = int(form["bandwidth_limit_kbps"]) if form.get("bandwidth_limit_kbps") else None
+    _set_inherited(source, "ssh_port", int(form.get("ssh_port") or 22))
+    _set_inherited(source, "ssh_user", (form.get("ssh_user") or "root").strip())
+    _set_inherited(source, "include_paths", _lines(form.get("include_paths", "")))
+    _set_inherited(source, "exclude_patterns", _lines(form.get("exclude_patterns", "")))
+    _set_inherited(source, "one_file_system", form.get("one_file_system") == "on")
+    _set_inherited(source, "retention", max(1, int(form.get("retention") or 7)))
+    _set_inherited(source, "schedule_cron", (form.get("schedule_cron") or "0 2 * * *").strip())
+    _set_inherited(source, "bandwidth_limit_kbps", bw)
+    _set_inherited(source, "timeout_seconds", int(form.get("timeout_seconds") or 21600))
+    _set_inherited(source, "extra_rsync_args", _lines(form.get("extra_rsync_args", "")))
+    _set_inherited(source, "extra_ssh_options", (form.get("extra_ssh_options") or "").strip())
+    _set_inherited(source, "pre_hook", (form.get("pre_hook") or "").strip() or None)
+    _set_inherited(source, "post_hook", (form.get("post_hook") or "").strip() or None)
 
 
 @router.get("/sources/new", response_class=HTMLResponse)

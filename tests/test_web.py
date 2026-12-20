@@ -210,3 +210,34 @@ def test_settings_page_saves_globals(client):
 
     assert appsettings.global_ssh_options() == "-o Compression=yes"
     assert appsettings.log_retention_runs() == 50
+
+
+def test_blank_ssh_options_in_form_inherits_the_global_value(client):
+    """Editing a source with the SSH-options field blank must NOT pin an empty
+    override — the host should keep inheriting the fleet-wide ssh_options."""
+    from chronokeep import appsettings
+    from chronokeep.db import SessionLocal
+    from chronokeep.models import Source
+
+    client.post(
+        "/setup",
+        data={"username": "admin", "password": "sup3rsecret!", "password2": "sup3rsecret!"},
+        follow_redirects=False,
+    )
+    appsettings.set_value("ssh_options", "-o ProxyJump=bastion")
+    base = {
+        "name": "Edge", "enabled": "on", "ssh_host": "edge.test",
+        "ssh_port": "22", "ssh_user": "backup", "auth_method": "key",
+        "include_paths": "/etc", "retention": "7", "schedule_cron": "0 2 * * *",
+        "extra_ssh_options": "",  # blank -> should inherit, not override with None
+    }
+    r = client.post("/sources", data=base, follow_redirects=False)
+    sid = int(re.search(r"/sources/(\d+)", r.headers["location"]).group(1))
+
+    with SessionLocal() as db:
+        src = db.get(Source, sid)
+        assert "extra_ssh_options" not in src.settings_json  # no override pinned
+        assert src.extra_ssh_options == "-o ProxyJump=bastion"  # inherited global
+        # defaults shouldn't be frozen as overrides either
+        assert "ssh_port" not in src.settings_json
+        assert "schedule_cron" not in src.settings_json
