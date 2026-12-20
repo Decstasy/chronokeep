@@ -9,7 +9,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import User
+from ..models import BackupRun, Role, Source, User, role_at_least
 
 TEMPLATE_DIR = Path(__file__).parent / "templates"
 templates = Jinja2Templates(directory=str(TEMPLATE_DIR))
@@ -62,6 +62,67 @@ def require_user(user: User | None = Depends(current_user)) -> User:
 
 
 def require_admin(user: User = Depends(require_user)) -> User:
+    """Global super-administrator only (orgs, users, global settings)."""
     if not user.is_admin:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Administrator access required")
     return user
+
+
+# --- RBAC scope + per-source choke points -------------------------------------
+#
+# Out-of-scope access returns 404, not 403, so one tenant can't probe another's
+# source/run ids by status code. Every route that touches a specific source or
+# run goes through load_source / load_run; fleet-wide lists filter by the org
+# set these helpers return.
+
+
+def admin_org_ids(user: User) -> set[int] | None:
+    """Orgs the user may administer. ``None`` means every org (a global grant)."""
+    if user.is_admin:
+        return None
+    ids: set[int] = set()
+    for m in user.memberships:
+        if m.role == Role.admin:
+            if m.org_id is None:
+                return None
+            ids.add(m.org_id)
+    return ids
+
+
+def visible_org_ids(user: User) -> set[int] | None:
+    """Orgs the user can see at all. ``None`` means every org (a global grant)."""
+    if user.is_admin:
+        return None
+    ids: set[int] = set()
+    for m in user.memberships:
+        if m.org_id is None:
+            return None
+        ids.add(m.org_id)
+    return ids
+
+
+def load_source(db: Session, user: User, source_id: int, need: Role = Role.viewer) -> Source:
+    """Fetch a source the user may access at ``need`` level, else 404."""
+    src = db.get(Source, source_id)
+    if src is None or not role_at_least(user.role_for(src.organization_id), need):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
+    return src
+
+
+def load_run(db: Session, user: User, run_id: int, need: Role = Role.viewer) -> BackupRun:
+    """Fetch a run whose source the user may access at ``need`` level, else 404."""
+    run = db.get(BackupRun, run_id)
+    if run is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
+    src = db.get(Source, run.source_id)
+    if src is None or not role_at_least(user.role_for(src.organization_id), need):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
+    return run
+
+
+def require_any_admin(user: User = Depends(require_user)) -> User:
+    """Admin of at least one org (or global). Gate for 'create a source'."""
+    ids = admin_org_ids(user)
+    if ids is None or ids:
+        return user
+    raise HTTPException(status.HTTP_403_FORBIDDEN, "Administrator access required")

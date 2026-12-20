@@ -14,22 +14,39 @@ from ... import scheduler
 from ...config import get_settings
 from ...db import get_db
 from ...engine import rotation, runner, ssh
-from ...models import BackupRun, RunStatus, Source
-from ..deps import require_admin, require_user, templates
+from ...models import BackupRun, Role, RunStatus, Source, role_at_least
+from ..deps import (
+    load_run,
+    load_source,
+    require_user,
+    templates,
+    visible_org_ids,
+)
 
 router = APIRouter()
 
 
-def _fleet_signature(db: Session) -> str:
+def _fleet_signature(db: Session, visible: set[int] | None) -> str:
     """A compact fingerprint of fleet run-state: changes when a run starts,
     finishes, or is queued. The dashboard polls /fleet/pulse and reloads only
-    when this differs, so search/sort/filter (kept in the URL) survive."""
-    sub = select(func.max(BackupRun.id)).group_by(BackupRun.source_id)
+    when this differs, so search/sort/filter (kept in the URL) survive. Scoped
+    to the orgs the viewer can see so one tenant's runs can't shift another's."""
+    src_q = select(Source.id)
+    if visible is not None:
+        src_q = src_q.where(Source.organization_id.in_(visible or {-1}))
+    src_ids = set(db.execute(src_q).scalars())
+    if not src_ids:
+        return ""
+    sub = (
+        select(func.max(BackupRun.id))
+        .where(BackupRun.source_id.in_(src_ids))
+        .group_by(BackupRun.source_id)
+    )
     latest = db.execute(
         select(BackupRun.source_id, BackupRun.id, BackupRun.status).where(BackupRun.id.in_(sub))
     ).all()
     parts = [f"{sid}:{rid}:{st.value}" for sid, rid, st in latest]
-    for sid in db.execute(select(Source.id)).scalars():
+    for sid in src_ids:
         if runner.is_requested(sid) or scheduler.get_job(f"manual:{sid}"):  # row not created yet
             parts.append(f"q{sid}")
     return ";".join(sorted(parts))
@@ -77,7 +94,11 @@ def _health(source: Source, last: BackupRun | None) -> tuple[str, str]:
 
 @router.get("/", response_class=HTMLResponse)
 def dashboard(request: Request, user=Depends(require_user), db: Session = Depends(get_db)):
-    sources = db.execute(select(Source).order_by(Source.name)).scalars().all()
+    visible = visible_org_ids(user)
+    src_q = select(Source).order_by(Source.name)
+    if visible is not None:
+        src_q = src_q.where(Source.organization_id.in_(visible or {-1}))
+    sources = db.execute(src_q).scalars().all()
 
     # Latest run per source in two queries (no N+1): the max id per source, then
     # fetch those rows. id is monotonic, so max(id) == most recent run.
@@ -137,11 +158,15 @@ def dashboard(request: Request, user=Depends(require_user), db: Session = Depend
     except OSError:
         disk = None
 
-    recent = (
-        db.execute(select(BackupRun).order_by(BackupRun.started_at.desc()).limit(12))
-        .scalars()
-        .all()
+    recent_q = (
+        select(BackupRun)
+        .join(Source, BackupRun.source_id == Source.id)
+        .order_by(BackupRun.started_at.desc())
+        .limit(12)
     )
+    if visible is not None:
+        recent_q = recent_q.where(Source.organization_id.in_(visible or {-1}))
+    recent = db.execute(recent_q).scalars().all()
     return templates.TemplateResponse(
         request,
         "dashboard.html",
@@ -153,7 +178,7 @@ def dashboard(request: Request, user=Depends(require_user), db: Session = Depend
             "total_used": total_used,
             "disk": disk,
             "active": "dashboard",
-            "pulse": _fleet_signature(db),
+            "pulse": _fleet_signature(db, visible),
         },
     )
 
@@ -165,9 +190,7 @@ def source_detail(
     user=Depends(require_user),
     db: Session = Depends(get_db),
 ):
-    source = db.get(Source, source_id)
-    if source is None:
-        return HTMLResponse("Not found", status_code=404)
+    source = load_source(db, user, source_id)
     runs = (
         db.execute(
             select(BackupRun)
@@ -215,6 +238,8 @@ def source_detail(
             "filled": min(len(snapshots), source.retention),
             "total": source.retention,
             "show_progress": show_progress,
+            "can_run": role_at_least(user.role_for(source.organization_id), Role.operator),
+            "can_edit": role_at_least(user.role_for(source.organization_id), Role.admin),
         },
     )
 
@@ -222,13 +247,12 @@ def source_detail(
 @router.post("/sources/{source_id:int}/recompute-size")
 def recompute_size(
     source_id: int,
-    user=Depends(require_admin),
+    user=Depends(require_user),
     db: Session = Depends(get_db),
 ):
-    source = db.get(Source, source_id)
-    if source is not None:
-        source.storage_bytes = rotation.disk_usage(get_settings().storage_dir / source.dest_subdir)
-        db.commit()
+    source = load_source(db, user, source_id, need=Role.operator)
+    source.storage_bytes = rotation.disk_usage(get_settings().storage_dir / source.dest_subdir)
+    db.commit()
     return RedirectResponse(f"/sources/{source_id}", status_code=303)
 
 
@@ -239,28 +263,28 @@ def run_detail(
     user=Depends(require_user),
     db: Session = Depends(get_db),
 ):
-    run = db.get(BackupRun, run_id)
-    if run is None:
-        return HTMLResponse("Not found", status_code=404)
+    run = load_run(db, user, run_id)
+    src = db.get(Source, run.source_id)
+    can_run = src is not None and role_at_least(
+        user.role_for(src.organization_id), Role.operator
+    )
     return templates.TemplateResponse(
         request,
         "run_detail.html",
-        {"user": user, "run": run},
+        {"user": user, "run": run, "can_run": can_run},
     )
 
 
 @router.get("/fleet/pulse", response_class=PlainTextResponse)
 def fleet_pulse(user=Depends(require_user), db: Session = Depends(get_db)):
-    return PlainTextResponse(_fleet_signature(db))
+    return PlainTextResponse(_fleet_signature(db, visible_org_ids(user)))
 
 
 @router.get("/runs/{run_id:int}/progress", response_class=HTMLResponse)
 def run_progress(
     run_id: int, request: Request, user=Depends(require_user), db: Session = Depends(get_db)
 ):
-    run = db.get(BackupRun, run_id)
-    if run is None:
-        return HTMLResponse("Not found", status_code=404)
+    run = load_run(db, user, run_id)
     if run.status != RunStatus.running:
         return HTMLResponse("", headers={"HX-Refresh": "true"})  # done → show final page
     return _progress_fragment(request, run, f"/runs/{run_id}/progress")
@@ -270,6 +294,7 @@ def run_progress(
 def source_progress(
     source_id: int, request: Request, user=Depends(require_user), db: Session = Depends(get_db)
 ):
+    load_source(db, user, source_id)  # scope guard (404 if not visible)
     run = (
         db.execute(
             select(BackupRun)

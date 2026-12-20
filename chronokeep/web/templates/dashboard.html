@@ -8,12 +8,12 @@
     <div class="eyebrow">Backup fleet</div>
     <h1 class="page">{{ rows|length }} source{{ '' if rows|length == 1 else 's' }} under watch</h1>
   </div>
-  {% if user.is_admin %}<a href="/sources/new" class="btn btn-primary">Add source</a>{% endif %}
+  {% if user.can_create_sources %}<a href="/sources/new" class="btn btn-primary">Add source</a>{% endif %}
 </div>
 
 {% if not rows %}
 <div class="panel empty" style="margin-top:22px">
-  No sources yet.{% if user.is_admin %} <a href="/sources/new" style="color:var(--brass-2)">Add the first one</a> to start keeping time.{% endif %}
+  No sources yet.{% if user.can_create_sources %} <a href="/sources/new" style="color:var(--brass-2)">Add the first one</a> to start keeping time.{% endif %}
 </div>
 {% else %}
 

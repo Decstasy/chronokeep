@@ -42,7 +42,15 @@ async def lifespan(app: FastAPI):  # noqa: ANN001
 
 def create_app() -> FastAPI:
     s = get_settings()
-    app = FastAPI(title="Chronokeep", lifespan=lifespan)
+    # No public API surface: this is a server-rendered admin app, so the
+    # interactive docs and OpenAPI schema only disclose the route table.
+    app = FastAPI(
+        title="Chronokeep",
+        lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+    )
     app.add_middleware(
         SessionMiddleware,
         secret_key=s.secret_key,

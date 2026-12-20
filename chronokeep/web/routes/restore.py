@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Form, Query, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 
@@ -10,8 +10,8 @@ from ...config import get_settings
 from ...db import get_db
 from ...engine import restore as restore_engine
 from ...engine import rotation
-from ...models import Source
-from ..deps import require_admin, require_user, templates
+from ...models import Role, role_at_least
+from ..deps import load_source, require_user, templates
 
 router = APIRouter()
 
@@ -25,9 +25,7 @@ def restore_browse(
     user=Depends(require_user),
     db: Session = Depends(get_db),
 ):
-    source = db.get(Source, source_id)
-    if source is None:
-        return HTMLResponse("Not found", status_code=404)
+    source = load_source(db, user, source_id, need=Role.operator)
     root = get_settings().storage_dir / source.dest_subdir
     snapshots = rotation.list_snapshots(root)
     snapshot = snapshot or (snapshots[0] if snapshots else None)
@@ -61,12 +59,19 @@ def restore_run(
     port: int = Form(22),
     delete: str = Form(""),
     dry_run: str = Form("on"),
-    user=Depends(require_admin),
+    user=Depends(require_user),
     db: Session = Depends(get_db),
 ):
-    source = db.get(Source, source_id)
-    if source is None:
-        return HTMLResponse("Not found", status_code=404)
+    source = load_source(db, user, source_id, need=Role.operator)
+    # An operator may only push a snapshot back to the source's own host, and
+    # never with --delete. Restoring to an arbitrary host or wiping the target
+    # is destructive / cross-host, so it takes admin on the source's org.
+    is_org_admin = role_at_least(user.role_for(source.organization_id), Role.admin)
+    if not is_org_admin and (dest_host.strip() != source.ssh_host or delete == "on"):
+        raise HTTPException(
+            status_code=403,
+            detail="Restoring to another host or with --delete requires admin on this org",
+        )
     try:
         res = restore_engine.restore_to_host(
             source,

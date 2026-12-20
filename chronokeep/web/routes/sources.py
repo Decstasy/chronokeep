@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -12,9 +12,15 @@ from sqlalchemy.orm import Session
 from ... import crypto, scheduler
 from ...db import get_db
 from ...engine import ssh
-from ...models import AuthMethod, Organization, Source
+from ...models import AuthMethod, Group, Organization, Role, Source
 from ...settings_keys import DEFAULTS
-from ..deps import require_admin, require_user, templates
+from ..deps import (
+    admin_org_ids,
+    load_source,
+    require_any_admin,
+    require_user,
+    templates,
+)
 
 router = APIRouter()
 
@@ -78,11 +84,27 @@ def _set_inherited(source: Source, key: str, value) -> None:
         source.set_override(key, value)
 
 
-def _apply_form(source: Source, form: dict) -> None:
+def _check_group(db: Session, group_id: int | None, org_id: int) -> None:
+    """A host's group must live in the host's own org."""
+    if group_id is None:
+        return
+    g = db.get(Group, group_id)
+    if g is None or g.org_id != org_id:
+        raise HTTPException(status_code=400, detail="Group does not belong to that organization")
+
+
+def _apply_form(source: Source, form: dict, *, is_global_admin: bool) -> None:
     source.name = form["name"].strip()
     if not source.slug:
         source.slug = _slugify(source.name)
-    source.dest_subdir = (form.get("dest_subdir") or "").strip() or source.slug
+    # dest_subdir is system-assigned (the slug). Only a global admin may point a
+    # source at a custom storage path — an overwrite / cross-tenant vector.
+    if is_global_admin:
+        source.dest_subdir = (
+            (form.get("dest_subdir") or "").strip() or source.dest_subdir or source.slug
+        )
+    elif not source.dest_subdir:
+        source.dest_subdir = source.slug
     source.enabled = form.get("enabled") == "on"
     source.ssh_host = form["ssh_host"].strip()
     source.auth_method = AuthMethod(form.get("auth_method") or "key")
@@ -97,14 +119,18 @@ def _apply_form(source: Source, form: dict) -> None:
     _set_inherited(source, "schedule_cron", (form.get("schedule_cron") or "0 2 * * *").strip())
     _set_inherited(source, "bandwidth_limit_kbps", bw)
     _set_inherited(source, "timeout_seconds", int(form.get("timeout_seconds") or 21600))
-    _set_inherited(source, "extra_rsync_args", _lines(form.get("extra_rsync_args", "")))
-    _set_inherited(source, "extra_ssh_options", (form.get("extra_ssh_options") or "").strip())
-    _set_inherited(source, "pre_hook", (form.get("pre_hook") or "").strip() or None)
-    _set_inherited(source, "post_hook", (form.get("post_hook") or "").strip() or None)
+    # Privileged (code-exec / transport) keys: only a global admin may change them.
+    # For everyone else the fields aren't rendered, so a blank submit must NOT wipe
+    # whatever a global admin set — leave the existing overrides untouched.
+    if is_global_admin:
+        _set_inherited(source, "extra_rsync_args", _lines(form.get("extra_rsync_args", "")))
+        _set_inherited(source, "extra_ssh_options", (form.get("extra_ssh_options") or "").strip())
+        _set_inherited(source, "pre_hook", (form.get("pre_hook") or "").strip() or None)
+        _set_inherited(source, "post_hook", (form.get("post_hook") or "").strip() or None)
 
 
 @router.get("/sources/new", response_class=HTMLResponse)
-def new_source(request: Request, user=Depends(require_admin)):
+def new_source(request: Request, user=Depends(require_any_admin)):
     return templates.TemplateResponse(
         request,
         "source_form.html",
@@ -114,16 +140,21 @@ def new_source(request: Request, user=Depends(require_admin)):
 
 @router.post("/sources")
 async def create_source(
-    request: Request, user=Depends(require_admin), db: Session = Depends(get_db)
+    request: Request, user=Depends(require_any_admin), db: Session = Depends(get_db)
 ):
     form = dict(await request.form())
+    org_id = int(form.get("organization_id") or _default_org_id(db))
+    admin_orgs = admin_org_ids(user)  # None = global admin (any org)
+    if admin_orgs is not None and org_id not in admin_orgs:
+        raise HTTPException(status_code=403, detail="You can't create sources in that organization")
+    gid = form.get("group_id")
+    group_id = int(gid) if gid else None
+    _check_group(db, group_id, org_id)
     source = Source(slug="")
     source.slug = _slugify(form["name"])
-    # Org/group selection UI lands in the next phase; attach to the default org.
-    source.organization_id = int(form.get("organization_id") or _default_org_id(db))
-    gid = form.get("group_id")
-    source.group_id = int(gid) if gid else None
-    _apply_form(source, form)
+    source.organization_id = org_id
+    source.group_id = group_id
+    _apply_form(source, form, is_global_admin=user.is_admin)
     db.add(source)
     db.commit()
     scheduler.upsert_job(source)
@@ -134,12 +165,10 @@ async def create_source(
 def edit_source(
     source_id: int,
     request: Request,
-    user=Depends(require_admin),
+    user=Depends(require_user),
     db: Session = Depends(get_db),
 ):
-    source = db.get(Source, source_id)
-    if source is None:
-        return HTMLResponse("Not found", status_code=404)
+    source = load_source(db, user, source_id, need=Role.admin)
     return templates.TemplateResponse(
         request,
         "source_form.html",
@@ -151,20 +180,31 @@ def edit_source(
 async def update_source(
     source_id: int,
     request: Request,
-    user=Depends(require_admin),
+    user=Depends(require_user),
     db: Session = Depends(get_db),
 ):
-    source = db.get(Source, source_id)
-    if source is None:
-        return HTMLResponse("Not found", status_code=404)
-    _apply_form(source, dict(await request.form()))
+    source = load_source(db, user, source_id, need=Role.admin)
+    form = dict(await request.form())
+    # A moving a host between orgs needs admin on both the old and the new org.
+    new_org = form.get("organization_id")
+    if new_org and int(new_org) != source.organization_id:
+        admin_orgs = admin_org_ids(user)
+        if admin_orgs is not None and int(new_org) not in admin_orgs:
+            raise HTTPException(status_code=403, detail="You can't move a source to that organization")
+        source.organization_id = int(new_org)
+    if "group_id" in form:
+        gid = form.get("group_id")
+        group_id = int(gid) if gid else None
+        _check_group(db, group_id, source.organization_id)
+        source.group_id = group_id
+    _apply_form(source, form, is_global_admin=user.is_admin)
     db.commit()
     scheduler.upsert_job(source)
     return RedirectResponse(f"/sources/{source_id}", status_code=302)
 
 
 @router.post("/sources/{source_id:int}/delete")
-def delete_source(source_id: int, user=Depends(require_admin), db: Session = Depends(get_db)):
+def delete_source(source_id: int, user=Depends(require_user), db: Session = Depends(get_db)):
     """Delete a source AND its stored backups. Only allowed when disabled."""
     import shutil
 
@@ -173,9 +213,7 @@ def delete_source(source_id: int, user=Depends(require_admin), db: Session = Dep
     from ...config import get_settings
     from ...models import BackupRun, RunStatus
 
-    source = db.get(Source, source_id)
-    if source is None:
-        return RedirectResponse("/", status_code=302)
+    source = load_source(db, user, source_id, need=Role.admin)
     # Guards (the UI enforces the first two too, but never trust the client):
     if source.enabled:
         return RedirectResponse(f"/sources/{source_id}", status_code=302)
@@ -210,8 +248,8 @@ def delete_source(source_id: int, user=Depends(require_admin), db: Session = Dep
 
 @router.post("/sources/{source_id:int}/run")
 def run_source(source_id: int, user=Depends(require_user), db: Session = Depends(get_db)):
-    if db.get(Source, source_id):
-        scheduler.run_now(source_id)
+    load_source(db, user, source_id, need=Role.operator)
+    scheduler.run_now(source_id)
     return RedirectResponse(f"/sources/{source_id}", status_code=302)
 
 
@@ -223,6 +261,7 @@ def abort_source_run(source_id: int, user=Depends(require_user), db: Session = D
     from ...engine import runner
     from ...models import BackupRun, RunStatus
 
+    load_source(db, user, source_id, need=Role.operator)
     run = db.execute(
         select(BackupRun)
         .where(BackupRun.source_id == source_id, BackupRun.status == RunStatus.running)
@@ -234,13 +273,13 @@ def abort_source_run(source_id: int, user=Depends(require_user), db: Session = D
 
 
 @router.post("/sources/{source_id:int}/key/restore")
-def restore_key(source_id: int, user=Depends(require_admin), db: Session = Depends(get_db)):
+def restore_key(source_id: int, user=Depends(require_user), db: Session = Depends(get_db)):
     """Swap the current and previous keypair — undoes a mis-clicked regenerate.
 
     It's a swap (not a one-way restore), so clicking again redoes it.
     """
-    source = db.get(Source, source_id)
-    if source and source.prev_ssh_public_key:
+    source = load_source(db, user, source_id, need=Role.admin)
+    if source.prev_ssh_public_key:
         source.secret_enc, source.prev_secret_enc = source.prev_secret_enc, source.secret_enc
         source.ssh_public_key, source.prev_ssh_public_key = (
             source.prev_ssh_public_key,
@@ -257,9 +296,7 @@ def test_source(
     user=Depends(require_user),
     db: Session = Depends(get_db),
 ):
-    source = db.get(Source, source_id)
-    if source is None:
-        return HTMLResponse("Not found", status_code=404)
+    source = load_source(db, user, source_id, need=Role.operator)
     import os
     import subprocess
 

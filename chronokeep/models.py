@@ -59,6 +59,11 @@ class Role(str, enum.Enum):
 _ROLE_RANK = {Role.viewer: 1, Role.operator: 2, Role.admin: 3}
 
 
+def role_at_least(role: Role | None, need: Role) -> bool:
+    """True when ``role`` grants at least the capability of ``need``."""
+    return role is not None and _ROLE_RANK[role] >= _ROLE_RANK[need]
+
+
 class User(Base):
     __tablename__ = "users"
 
@@ -89,6 +94,19 @@ class User(Base):
                 if best is None or _ROLE_RANK[m.role] > _ROLE_RANK[best]:
                     best = m.role
         return best
+
+    @property
+    def role_label(self) -> str:
+        """Short word for the top bar: the strongest role held anywhere."""
+        if self.is_admin:
+            return "administrator"
+        ranks = sorted((m.role for m in self.memberships), key=lambda r: _ROLE_RANK[r])
+        return ranks[-1].value if ranks else "member"
+
+    @property
+    def can_create_sources(self) -> bool:
+        """Admin of at least one org — may add sources (to orgs they administer)."""
+        return self.is_admin or any(m.role == Role.admin for m in self.memberships)
 
 
 class Organization(Base):
