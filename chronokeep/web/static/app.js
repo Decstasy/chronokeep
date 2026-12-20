@@ -132,6 +132,26 @@ function wireFleet() {
   apply();
 }
 
+// Dark / light toggle. The no-flash <head> script has already applied the
+// saved choice to <html>; here we just flip it and remember the new one.
+function wireTheme() {
+  var btn = document.getElementById("theme-toggle");
+  if (!btn) return;
+  function sync() {
+    var light = document.documentElement.getAttribute("data-theme") === "light";
+    btn.setAttribute("aria-pressed", light ? "true" : "false");
+    btn.setAttribute("aria-label", light ? "Switch to dark theme" : "Switch to light theme");
+  }
+  btn.addEventListener("click", function () {
+    var light = document.documentElement.getAttribute("data-theme") === "light";
+    if (light) document.documentElement.removeAttribute("data-theme");
+    else document.documentElement.setAttribute("data-theme", "light");
+    try { localStorage.setItem("ck-theme", light ? "dark" : "light"); } catch (e) {}
+    sync();
+  });
+  sync();
+}
+
 document.addEventListener("DOMContentLoaded", function () {
   var sel = document.querySelector("[data-auth-select]");
   if (sel) { sel.addEventListener("change", syncAuthField); syncAuthField(); }
@@ -139,6 +159,7 @@ document.addEventListener("DOMContentLoaded", function () {
   wireCopy();
   wireRestorePicker();
   wireFleet();
+  wireTheme();
 });
 // re-wire copy buttons swapped in by htmx
 document.body.addEventListener("htmx:afterSwap", wireCopy);
