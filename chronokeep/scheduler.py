@@ -94,6 +94,7 @@ def get_job(job_id: str):
 
 def run_now(source_id: int, trigger: RunTrigger = RunTrigger.manual) -> None:
     """Fire a one-off backup immediately on the scheduler's thread pool."""
+    runner.mark_requested(source_id)  # immediate 'queued' feedback before the row exists
     get_scheduler().add_job(
         runner.run_backup,
         args=[source_id, trigger],

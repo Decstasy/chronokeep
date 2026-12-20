@@ -4,7 +4,7 @@
     None while a manual run is still queued. #}
 <div class="run-progress panel" hx-get="{{ poll_url }}" hx-trigger="every 2s"
      hx-swap="outerHTML" hx-target="this">
-  {% set phase = (prog.phase if prog else None) or 'queued' %}
+  {% set phase = prog.phase if (prog and prog.phase) else ('running' if run else 'queued') %}
   {% if prog and prog.get('pct') is not none and phase == 'transferring' %}
   <div class="rp-head">
     <span class="rp-phase"><span class="dot s-run pulse"></span>Transferring</span>
@@ -18,11 +18,17 @@
     {%- if prog.elapsed %} · {{ prog.elapsed }} elapsed{% endif %}
   </div>
   {% else %}
-  {% set preparing = phase in ('preparing', 'transferring') %}
+  {% set labels = {'preparing': 'Preparing', 'transferring': 'Working', 'running': 'Working', 'finishing': 'Finishing', 'queued': 'Queued'} %}
+  {% set subs = {
+      'preparing': 'Scanning the source and planning the snapshot…',
+      'transferring': 'Transfer in progress…',
+      'running': 'Transfer in progress…',
+      'finishing': 'Writing the snapshot and running post-hooks…',
+      'queued': 'Waiting for a free slot…'} %}
   <div class="rp-head">
-    <span class="rp-phase"><span class="dot s-run pulse"></span>{{ 'Preparing' if preparing else 'Queued' }}</span>
+    <span class="rp-phase"><span class="dot s-run pulse"></span>{{ labels.get(phase, 'Working') }}</span>
   </div>
   <div class="rp-bar indet"><span></span></div>
-  <div class="rp-meta mono">{{ 'Scanning the source and planning the snapshot…' if preparing else 'Waiting for a free slot…' }}</div>
+  <div class="rp-meta mono">{{ subs.get(phase, 'Working…') }}</div>
   {% endif %}
 </div>

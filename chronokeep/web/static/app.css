@@ -32,7 +32,6 @@
   --term-bg:    #061014;   /* transcript console slab */
   --term-ink:   #bcd6d2;
   --drop:       rgba(0,0,0,0.55);  /* popover drop shadow */
-  --dot-glow:   0 0 9px -1px var(--s, transparent);
   --cell-glow:  0 0 11px -1px var(--brass);
 
   color-scheme: dark;
@@ -74,7 +73,6 @@
   --glow-1:     #dcebe7;
   --glow-2:     #e7efed;
   --drop:       rgba(20,39,44,0.18);
-  --dot-glow:   none;        /* glows smudge on light — drop them */
   --cell-glow:  inset 0 0 0 1px color-mix(in srgb, var(--brass) 55%, transparent);
 
   color-scheme: light;
@@ -168,7 +166,10 @@ h2.sect::first-letter { text-transform: uppercase; }
 .s-fresh  { --s: var(--fresh); } .s-run  { --s: var(--run);  }
 .s-warn   { --s: var(--warn);  } .s-fail { --s: var(--fail); }
 .s-idle   { --s: var(--idle);  }
-.dot { background: var(--s, var(--idle)); box-shadow: var(--dot-glow); }
+/* inline so var(--s) resolves on the dot element itself (a :root var would
+   bake in the fallback and kill the glow); light mode drops it as it smudges */
+.dot { background: var(--s, var(--idle)); box-shadow: 0 0 9px -1px var(--s, transparent); }
+:root[data-theme="light"] .dot { box-shadow: none; }
 .dot.pulse { animation: pulse 1.6s ease-in-out infinite; }
 @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
 

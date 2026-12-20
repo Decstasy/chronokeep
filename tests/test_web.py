@@ -288,3 +288,57 @@ def test_progress_and_pulse_endpoints(client):
     # pulse returns a signature string and changes with run state
     assert client.get("/fleet/pulse").status_code == 200
     assert f"{sid}:{rid}:success" in client.get("/fleet/pulse").text
+
+
+def test_run_now_shows_queued_before_the_row_exists(client):
+    """The gap right after 'Run now': the BackupRun row may not exist yet, but
+    the source page must still show the progress strip and poll."""
+    from chronokeep.db import SessionLocal
+    from chronokeep.engine import runner
+    from chronokeep.models import Source
+
+    client.post("/setup", data={"username":"admin","password":"sup3rsecret!","password2":"sup3rsecret!"},
+                follow_redirects=False)
+    client.post("/sources", data={"name":"Edge","enabled":"on","ssh_host":"e.test","ssh_port":"22",
+        "ssh_user":"backup","auth_method":"key","include_paths":"/etc","retention":"7",
+        "schedule_cron":"0 2 * * *"}, follow_redirects=False)
+    with SessionLocal() as db:
+        sid = db.query(Source).first().id
+
+    runner.mark_requested(sid)
+    try:
+        assert 'class="run-progress' in client.get(f"/sources/{sid}").text
+        assert "Queued" in client.get(f"/sources/{sid}/progress").text
+    finally:
+        runner._requested.discard(sid)
+
+    # with no run and nothing requested, the strip is gone and the fragment reloads
+    assert 'class="run-progress' not in client.get(f"/sources/{sid}").text
+    assert client.get(f"/sources/{sid}/progress").headers.get("HX-Refresh") == "true"
+
+
+def test_finishing_phase_label(client):
+    from datetime import UTC, datetime
+
+    from chronokeep.db import SessionLocal
+    from chronokeep.engine import runner
+    from chronokeep.models import BackupRun, RunStatus, RunTrigger, Source
+
+    client.post("/setup", data={"username":"admin","password":"sup3rsecret!","password2":"sup3rsecret!"},
+                follow_redirects=False)
+    client.post("/sources", data={"name":"N","enabled":"on","ssh_host":"n.test","ssh_port":"22",
+        "ssh_user":"backup","auth_method":"key","include_paths":"/etc","retention":"7",
+        "schedule_cron":"0 2 * * *"}, follow_redirects=False)
+    with SessionLocal() as db:
+        sid = db.query(Source).first().id
+        run = BackupRun(source_id=sid, trigger=RunTrigger.manual, status=RunStatus.running,
+                        started_at=datetime.now(UTC))
+        db.add(run)
+        db.commit()
+        rid = run.id
+    runner._progress[rid] = {"phase": "finishing"}
+    try:
+        body = client.get(f"/runs/{rid}/progress").text
+        assert "Finishing" in body and "Queued" not in body
+    finally:
+        runner._progress.pop(rid, None)

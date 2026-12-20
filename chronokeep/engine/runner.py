@@ -31,6 +31,19 @@ _aborted_runs: set[int] = set()
 # and it spares SQLite a write every second. Gone the moment a run finishes.
 _progress: dict[int, dict] = {}
 
+# Source ids whose manual run has been requested but whose BackupRun row may not
+# exist yet (APScheduler drops the one-off job before the worker inserts the row).
+# Bridges that gap so "Run now" gives immediate feedback instead of looking idle.
+_requested: set[int] = set()
+
+
+def mark_requested(source_id: int) -> None:
+    _requested.add(source_id)
+
+
+def is_requested(source_id: int) -> bool:
+    return source_id in _requested
+
 # One rsync --info=progress2 line, e.g.
 #   "     40,000,000  52%  866.27MB/s    0:00:11 (xfr#1, ir-chk=1112/1114)"
 # The (xfr#…, …-chk=a/b) tail is absent on the very first ticks.
@@ -296,7 +309,9 @@ def run_backup(source_id: int, trigger: RunTrigger = RunTrigger.scheduled) -> in
             t_out.join(10)
             t_err.join(10)
             _running_procs.pop(run_id, None)
-            _progress.pop(run_id, None)
+            # Keep an entry so the UI shows "finishing" through finalize + hooks +
+            # the du; the outer finally clears it once the run row is written.
+            _set_phase(run_id, "finishing")
 
         stdout = "\n".join(out_lines)
         stderr = "".join(err_chunks)
@@ -339,7 +354,8 @@ def run_backup(source_id: int, trigger: RunTrigger = RunTrigger.scheduled) -> in
         status = RunStatus.failed
     finally:
         _aborted_runs.discard(run_id)  # never leak a stale abort flag
-        _progress.pop(run_id, None)  # clear any 'preparing'/'measuring' phase
+        _requested.discard(source_id)  # row exists now (or we failed) — gap closed
+        _progress.pop(run_id, None)  # clear preparing/transferring/finishing phase
         if transport is not None:
             transport.cleanup()  # remove the transient private-key file
         with session_scope() as db:

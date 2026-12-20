@@ -30,7 +30,7 @@ def _fleet_signature(db: Session) -> str:
     ).all()
     parts = [f"{sid}:{rid}:{st.value}" for sid, rid, st in latest]
     for sid in db.execute(select(Source.id)).scalars():
-        if scheduler.get_job(f"manual:{sid}"):  # run requested, row not created yet
+        if runner.is_requested(sid) or scheduler.get_job(f"manual:{sid}"):  # row not created yet
             parts.append(f"q{sid}")
     return ";".join(sorted(parts))
 
@@ -184,7 +184,11 @@ def source_detail(
     state, label = _health(source, last)
     # Show the live-progress strip while a run is active, or just queued (the
     # run row may not exist yet right after "Run now").
-    show_progress = state == "running" or scheduler.get_job(f"manual:{source_id}") is not None
+    show_progress = (
+        state == "running"
+        or runner.is_requested(source_id)
+        or scheduler.get_job(f"manual:{source_id}") is not None
+    )
     pub = source.ssh_public_key
     authorized_line = ssh.authorized_keys_line(pub) if pub else None
     used = source.storage_bytes  # cached at run end; refresh via the recompute action
@@ -276,7 +280,8 @@ def source_progress(
         .first()
     )
     if run is None:
-        if scheduler.get_job(f"manual:{source_id}"):  # queued, run row not created yet
+        # queued: run requested but the row isn't in the DB yet
+        if runner.is_requested(source_id) or scheduler.get_job(f"manual:{source_id}"):
             return _progress_fragment(request, None, f"/sources/{source_id}/progress")
         return HTMLResponse("", headers={"HX-Refresh": "true"})  # finished → reload
     return _progress_fragment(request, run, f"/sources/{source_id}/progress")
