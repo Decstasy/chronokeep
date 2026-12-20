@@ -4,24 +4,14 @@ services:
     image: chronokeep:latest
     container_name: chronokeep
     restart: unless-stopped
-    ports:
-      - "8080:8080"
+    # All CHRONOKEEP_* config comes from .env (copy .env.example → .env first).
+    env_file: .env
+    # Fail fast if the signing key wasn't set — never run with a public default,
+    # or session cookies can be forged.
     environment:
-      # Generate strong values: `openssl rand -hex 32`
-      CHRONOKEEP_SECRET_KEY: "change-me-openssl-rand-hex-32"
-      # Encrypts stored SSH keys/passwords. Keep it stable + backed up.
-      CHRONOKEEP_ENCRYPTION_KEY: "change-me-too-openssl-rand-hex-32"
-      CHRONOKEEP_COOKIE_SECURE: "false"   # set true when behind HTTPS
-      CHRONOKEEP_AUTH_BACKENDS: "local"   # e.g. "local,ldap"
-      # --- LDAP (optional) ---
-      # CHRONOKEEP_LDAP_URI: "ldaps://ldap.example.com"
-      # CHRONOKEEP_LDAP_BIND_DN: "cn=svc,dc=example,dc=com"
-      # CHRONOKEEP_LDAP_BIND_PASSWORD: "vault://secret/chronokeep/ldap#bind_pw"
-      # CHRONOKEEP_LDAP_USER_BASE: "ou=people,dc=example,dc=com"
-      # CHRONOKEEP_LDAP_ADMIN_GROUP: "cn=backup-admins,ou=groups,dc=example,dc=com"
-      # --- HashiCorp Vault (optional) ---
-      # CHRONOKEEP_VAULT_ADDR: "https://vault.example.com:8200"
-      # CHRONOKEEP_VAULT_TOKEN: "s.xxxxx"
+      CHRONOKEEP_SECRET_KEY: ${CHRONOKEEP_SECRET_KEY:?set CHRONOKEEP_SECRET_KEY in .env — openssl rand -hex 32}
+    ports:
+      - "8080:8080"          # for a public setup, don't publish this — see deploy/public/
     volumes:
       - chronokeep-data:/data          # SQLite DB + SSH keys + known_hosts
       - /srv/backups:/backups          # <-- your backup storage (must support hardlinks)
