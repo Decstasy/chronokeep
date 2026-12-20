@@ -201,3 +201,36 @@ def test_prune_keeps_logs_for_live_snapshots(db_session):
 
     names = {r.snapshot_name for r in db_session.query(BackupRun).filter_by(source_id=src.id)}
     assert {"live0", "live1", "live2"} <= names
+
+
+def test_parse_progress_line_mid_transfer():
+    from chronokeep.engine.runner import _parse_progress_line
+
+    p = _parse_progress_line("     40,000,000  52%  866.27MB/s    0:00:11 (xfr#1, ir-chk=1112/1114)")
+    assert p == {
+        "pct": 52, "bytes": 40000000, "rate": "866.27MB/s", "elapsed": "0:00:11",
+        "files": 1, "chk_remaining": 1112, "chk_total": 1114,
+    }
+
+
+def test_parse_progress_line_first_tick_without_xfr_tail():
+    from chronokeep.engine.runner import _parse_progress_line
+
+    p = _parse_progress_line("         32,768   0%    0.00kB/s    0:00:00")
+    assert p["pct"] == 0 and p["bytes"] == 32768 and p["files"] is None
+    assert p["chk_remaining"] is None and p["chk_total"] is None
+
+
+def test_parse_progress_line_accepts_to_chk_variant():
+    from chronokeep.engine.runner import _parse_progress_line
+
+    p = _parse_progress_line("  1,000,000  99%   10.00MB/s    0:01:40 (xfr#9, to-chk=3/900)")
+    assert p["chk_remaining"] == 3 and p["chk_total"] == 900 and p["files"] == 9
+
+
+def test_parse_progress_line_ignores_non_progress_output():
+    from chronokeep.engine.runner import _parse_progress_line
+
+    assert _parse_progress_line("Number of files: 1,234") is None
+    assert _parse_progress_line("total size is 1,957,531,712  speedup is 382.1") is None
+    assert _parse_progress_line("") is None

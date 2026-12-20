@@ -7,6 +7,7 @@ import re
 import shlex
 import signal
 import subprocess
+import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -24,6 +25,48 @@ PARTIAL_CODES = {23, 24}
 # Live rsync processes keyed by run id, so an operator can abort a run.
 _running_procs: dict[int, subprocess.Popen] = {}
 _aborted_runs: set[int] = set()
+
+# Live progress keyed by run id, updated from rsync's --info=progress2 stream.
+# In-memory on purpose: single uvicorn worker, same assumption as _running_procs,
+# and it spares SQLite a write every second. Gone the moment a run finishes.
+_progress: dict[int, dict] = {}
+
+# One rsync --info=progress2 line, e.g.
+#   "     40,000,000  52%  866.27MB/s    0:00:11 (xfr#1, ir-chk=1112/1114)"
+# The (xfr#…, …-chk=a/b) tail is absent on the very first ticks.
+_PROGRESS_RE = re.compile(
+    r"^\s*([\d,]+)\s+(\d+)%\s+(\S+)\s+(\d+:\d{2}:\d{2})"
+    r"(?:\s+\(xfr#(\d+),\s+\w+-chk=(\d+)/(\d+)\))?\s*$"
+)
+
+
+def _parse_progress_line(text: str) -> dict | None:
+    """Parse one rsync progress2 line into a progress dict, or None if it isn't
+    a progress line (so real output — the stats block, errors — is left alone)."""
+    m = _PROGRESS_RE.match(text)
+    if not m:
+        return None
+    xfr, chk_rem, chk_tot = m.group(5), m.group(6), m.group(7)
+    return {
+        "pct": int(m.group(2)),
+        "bytes": int(m.group(1).replace(",", "")),
+        "rate": m.group(3),
+        "elapsed": m.group(4),
+        "files": int(xfr) if xfr else None,
+        "chk_remaining": int(chk_rem) if chk_rem else None,
+        "chk_total": int(chk_tot) if chk_tot else None,
+    }
+
+
+def progress_for(run_id: int) -> dict | None:
+    """Live progress snapshot for a run, or None once it's finished/not started."""
+    return _progress.get(run_id)
+
+
+def _set_phase(run_id: int, phase: str) -> None:
+    cur = _progress.get(run_id) or {}
+    cur["phase"] = phase
+    _progress[run_id] = cur
 
 
 class _Aborted(Exception):
@@ -51,6 +94,44 @@ def abort_run(run_id: int) -> bool:
 def _check_abort(run_id: int) -> None:
     if run_id in _aborted_runs:
         raise _Aborted
+
+
+def _pump_stdout(pipe, run_id: int, out_lines: list[str]) -> None:
+    """Drain rsync stdout on its own thread: progress2 lines (CR-delimited and
+    transient) feed the live-progress dict; everything else — crucially the
+    final --stats block — is kept for the transcript and stats parsing."""
+    buf = b""
+    try:
+        while True:
+            chunk = pipe.read1(65536)
+            if not chunk:
+                break
+            buf += chunk
+            parts = re.split(rb"[\r\n]", buf)
+            buf = parts.pop()  # trailing partial token, finished next read
+            for raw in parts:
+                if not raw:
+                    continue
+                tok = raw.decode("utf-8", "replace")
+                prog = _parse_progress_line(tok)
+                if prog is not None:
+                    prog["phase"] = "transferring"
+                    _progress[run_id] = prog
+                else:
+                    out_lines.append(tok)
+        tail = buf.decode("utf-8", "replace").strip()
+        if tail and _parse_progress_line(tail) is None:
+            out_lines.append(tail)
+    finally:
+        pipe.close()
+
+
+def _drain(pipe, chunks: list[str]) -> None:
+    try:
+        for chunk in iter(lambda: pipe.read1(65536), b""):
+            chunks.append(chunk.decode("utf-8", "replace"))
+    finally:
+        pipe.close()
 
 
 # rsync --stats fields are integers grouped with a locale-dependent thousands
@@ -98,6 +179,7 @@ def build_rsync_command(
         "--delete",  # mirror: drop files gone from the source
         "--numeric-ids",
         "--stats",
+        "--info=progress2",  # whole-transfer progress line for live feedback
         "--timeout",
         str(source.timeout_seconds),
         "-e",
@@ -148,6 +230,7 @@ def run_backup(source_id: int, trigger: RunTrigger = RunTrigger.scheduled) -> in
     plan = None
     transport = None
     try:
+        _set_phase(run_id, "preparing")  # immediate feedback before rsync starts
         _check_abort(run_id)  # aborted before we started
         _run_hook(cfg.pre_hook, log_parts, "pre")
 
@@ -178,28 +261,45 @@ def run_backup(source_id: int, trigger: RunTrigger = RunTrigger.scheduled) -> in
 
         env = {"SSHPASS": transport.password} if transport.password else None
         # Popen (not run) + its own process group, so abort_run() can kill it.
+        # Binary pipes: we tokenise on CR/LF ourselves to pull progress2 updates.
         proc = subprocess.Popen(
             argv,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            text=True,
             env=_merged_env(env),
             start_new_session=True,
         )
         _running_procs[run_id] = proc
+        _set_phase(run_id, "transferring")
         # Close the race: an abort that arrived between Popen and registration
         # wouldn't have found a process to kill — honour it now.
         if run_id in _aborted_runs:
             abort_run(run_id)
+        # Reader threads keep both pipes drained (no deadlock) while the main
+        # thread waits with a wall-clock timeout backing up rsync's own --timeout.
+        out_lines: list[str] = []
+        err_chunks: list[str] = []
+        t_out = threading.Thread(target=_pump_stdout, args=(proc.stdout, run_id, out_lines))
+        t_err = threading.Thread(target=_drain, args=(proc.stderr, err_chunks))
+        t_out.start()
+        t_err.start()
         try:
-            stdout, stderr = proc.communicate(timeout=cfg.timeout_seconds + 60)
+            proc.wait(timeout=cfg.timeout_seconds + 60)
         except subprocess.TimeoutExpired:
-            proc.kill()
-            stdout, stderr = proc.communicate()
+            try:
+                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                proc.kill()
+            proc.wait()
             raise
         finally:
+            t_out.join(10)
+            t_err.join(10)
             _running_procs.pop(run_id, None)
+            _progress.pop(run_id, None)
 
+        stdout = "\n".join(out_lines)
+        stderr = "".join(err_chunks)
         exit_code = proc.returncode
         log_parts.append(stdout[-20000:])
         if stderr:
@@ -239,6 +339,7 @@ def run_backup(source_id: int, trigger: RunTrigger = RunTrigger.scheduled) -> in
         status = RunStatus.failed
     finally:
         _aborted_runs.discard(run_id)  # never leak a stale abort flag
+        _progress.pop(run_id, None)  # clear any 'preparing'/'measuring' phase
         if transport is not None:
             transport.cleanup()  # remove the transient private-key file
         with session_scope() as db:
