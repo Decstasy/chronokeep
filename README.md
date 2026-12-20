@@ -69,6 +69,18 @@ Hit **Test SSH & pin host key**, then **Run now**.
 > The backup storage volume must live on a filesystem that supports hard links
 > (ext4, xfs, btrfs, zfs — not most network/overlay mounts).
 
+### Public deployment (HTTPS)
+
+For an internet-facing setup, [`deploy/public/`](deploy/public/) adds a
+**Traefik** front end that gets and renews a **Let's Encrypt** certificate
+automatically (Traefik's ACME client is [lego]). Chronokeep itself stays
+unpublished behind it; cookies are forced `Secure`, `/login` is rate-limited,
+and a host [`nftables.conf`](deploy/public/nftables.conf) is included. See its
+[README](deploy/public/README.md) — in particular, **create the admin before the
+domain is reachable**, or the first visitor becomes admin.
+
+[lego]: https://go-acme.github.io/lego/
+
 ### Without Docker
 
 ```bash

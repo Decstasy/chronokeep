@@ -26,7 +26,11 @@ fixes until the project stabilises.
 - **The admin UI is the keys to the kingdom.** Anyone who can authenticate can
   trigger backups and restores against your hosts. Put Chronokeep behind a
   TLS-terminating reverse proxy, set a strong `CHRONOKEEP_SECRET_KEY`, and set
-  `CHRONOKEEP_COOKIE_SECURE=true`.
+  `CHRONOKEEP_COOKIE_SECURE=true`. A ready-made internet-facing stack (Traefik +
+  Let's Encrypt, rate-limited login, host firewall) is in
+  [`deploy/public/`](deploy/public/) — and **create the admin before the domain
+  is reachable**, since an un-bootstrapped instance lets the first visitor claim
+  the admin account.
 - **Secrets at rest.** Per-host SSH private keys and passwords are stored
   **Fernet-encrypted** in the database, keyed by `CHRONOKEEP_ENCRYPTION_KEY`
   (falling back to `CHRONOKEEP_SECRET_KEY`). Keep that value safe and backed up —
