@@ -1,0 +1,28 @@
+{#  Live run-progress fragment. Polls itself every 2s; the route answers with
+    HX-Refresh once the run is no longer active, reloading the page for the
+    final stats. `prog` is runner.progress_for() (may be None); `run` may be
+    None while a manual run is still queued. #}
+<div class="run-progress panel" hx-get="{{ poll_url }}" hx-trigger="every 2s"
+     hx-swap="outerHTML" hx-target="this">
+  {% set phase = (prog.phase if prog else None) or 'queued' %}
+  {% if prog and prog.get('pct') is not none and phase == 'transferring' %}
+  <div class="rp-head">
+    <span class="rp-phase"><span class="dot s-run pulse"></span>Transferring</span>
+    <span class="rp-pct mono">{{ prog.pct }}%</span>
+  </div>
+  <div class="rp-bar"><span style="width:{{ prog.pct }}%"></span></div>
+  <div class="rp-meta mono">
+    {{ prog.bytes|filesizeformat_bin }} · {{ prog.rate }}
+    {%- if prog.files %} · file {{ prog.files|intgroup }}{% endif %}
+    {%- if prog.chk_remaining is not none %} · {{ prog.chk_remaining|intgroup }} left to check{% endif %}
+    {%- if prog.elapsed %} · {{ prog.elapsed }} elapsed{% endif %}
+  </div>
+  {% else %}
+  {% set preparing = phase in ('preparing', 'transferring') %}
+  <div class="rp-head">
+    <span class="rp-phase"><span class="dot s-run pulse"></span>{{ 'Preparing' if preparing else 'Queued' }}</span>
+  </div>
+  <div class="rp-bar indet"><span></span></div>
+  <div class="rp-meta mono">{{ 'Scanning the source and planning the snapshot…' if preparing else 'Waiting for a free slot…' }}</div>
+  {% endif %}
+</div>

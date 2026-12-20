@@ -17,6 +17,8 @@
 </div>
 {% else %}
 
+<div data-pulse="{{ pulse }}" data-pulse-url="/fleet/pulse" hidden></div>
+
 <div class="fleet-bar panel" style="margin-top:22px">
   <div class="fleet-totals">
     <span class="tot"><span class="lab">Used on disk</span><b>{{ total_used|filesizeformat_bin }}</b></span>

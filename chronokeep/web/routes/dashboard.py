@@ -6,18 +6,42 @@ import shutil
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ... import scheduler
 from ...config import get_settings
 from ...db import get_db
-from ...engine import rotation, ssh
+from ...engine import rotation, runner, ssh
 from ...models import BackupRun, RunStatus, Source
 from ..deps import require_admin, require_user, templates
 
 router = APIRouter()
+
+
+def _fleet_signature(db: Session) -> str:
+    """A compact fingerprint of fleet run-state: changes when a run starts,
+    finishes, or is queued. The dashboard polls /fleet/pulse and reloads only
+    when this differs, so search/sort/filter (kept in the URL) survive."""
+    sub = select(func.max(BackupRun.id)).group_by(BackupRun.source_id)
+    latest = db.execute(
+        select(BackupRun.source_id, BackupRun.id, BackupRun.status).where(BackupRun.id.in_(sub))
+    ).all()
+    parts = [f"{sid}:{rid}:{st.value}" for sid, rid, st in latest]
+    for sid in db.execute(select(Source.id)).scalars():
+        if scheduler.get_job(f"manual:{sid}"):  # run requested, row not created yet
+            parts.append(f"q{sid}")
+    return ";".join(sorted(parts))
+
+
+def _progress_fragment(request: Request, run, poll_url: str):
+    prog = runner.progress_for(run.id) if run is not None else None
+    return templates.TemplateResponse(
+        request,
+        "partials/progress.html",
+        {"request": request, "run": run, "prog": prog, "poll_url": poll_url},
+    )
 
 
 
@@ -129,6 +153,7 @@ def dashboard(request: Request, user=Depends(require_user), db: Session = Depend
             "total_used": total_used,
             "disk": disk,
             "active": "dashboard",
+            "pulse": _fleet_signature(db),
         },
     )
 
@@ -157,6 +182,9 @@ def source_detail(
     snapshots = rotation.list_snapshots(root)
     last = runs[0] if runs else None
     state, label = _health(source, last)
+    # Show the live-progress strip while a run is active, or just queued (the
+    # run row may not exist yet right after "Run now").
+    show_progress = state == "running" or scheduler.get_job(f"manual:{source_id}") is not None
     pub = source.ssh_public_key
     authorized_line = ssh.authorized_keys_line(pub) if pub else None
     used = source.storage_bytes  # cached at run end; refresh via the recompute action
@@ -182,6 +210,7 @@ def source_detail(
             "authorized_line": authorized_line,
             "filled": min(len(snapshots), source.retention),
             "total": source.retention,
+            "show_progress": show_progress,
         },
     )
 
@@ -214,3 +243,40 @@ def run_detail(
         "run_detail.html",
         {"user": user, "run": run},
     )
+
+
+@router.get("/fleet/pulse", response_class=PlainTextResponse)
+def fleet_pulse(user=Depends(require_user), db: Session = Depends(get_db)):
+    return PlainTextResponse(_fleet_signature(db))
+
+
+@router.get("/runs/{run_id:int}/progress", response_class=HTMLResponse)
+def run_progress(
+    run_id: int, request: Request, user=Depends(require_user), db: Session = Depends(get_db)
+):
+    run = db.get(BackupRun, run_id)
+    if run is None:
+        return HTMLResponse("Not found", status_code=404)
+    if run.status != RunStatus.running:
+        return HTMLResponse("", headers={"HX-Refresh": "true"})  # done → show final page
+    return _progress_fragment(request, run, f"/runs/{run_id}/progress")
+
+
+@router.get("/sources/{source_id:int}/progress", response_class=HTMLResponse)
+def source_progress(
+    source_id: int, request: Request, user=Depends(require_user), db: Session = Depends(get_db)
+):
+    run = (
+        db.execute(
+            select(BackupRun)
+            .where(BackupRun.source_id == source_id, BackupRun.status == RunStatus.running)
+            .order_by(BackupRun.started_at.desc())
+        )
+        .scalars()
+        .first()
+    )
+    if run is None:
+        if scheduler.get_job(f"manual:{source_id}"):  # queued, run row not created yet
+            return _progress_fragment(request, None, f"/sources/{source_id}/progress")
+        return HTMLResponse("", headers={"HX-Refresh": "true"})  # finished → reload
+    return _progress_fragment(request, run, f"/sources/{source_id}/progress")

@@ -152,6 +152,24 @@ function wireTheme() {
   sync();
 }
 
+// Fleet auto-refresh: poll a tiny state fingerprint and reload the page only
+// when a run starts, finishes, or is queued. A full reload (not a DOM swap)
+// keeps wireFleet's search/sort/filter intact because that state lives in the
+// URL. Paused while the tab is hidden.
+function wireFleetPulse() {
+  var el = document.querySelector("[data-pulse]");
+  if (!el) return;
+  var sig = el.getAttribute("data-pulse");
+  var url = el.getAttribute("data-pulse-url");
+  setInterval(function () {
+    if (document.visibilityState !== "visible") return;
+    fetch(url, { credentials: "same-origin" })
+      .then(function (r) { return r.ok ? r.text() : null; })
+      .then(function (t) { if (t !== null && t !== sig) location.reload(); })
+      .catch(function () {});
+  }, 5000);
+}
+
 document.addEventListener("DOMContentLoaded", function () {
   var sel = document.querySelector("[data-auth-select]");
   if (sel) { sel.addEventListener("change", syncAuthField); syncAuthField(); }
@@ -160,6 +178,7 @@ document.addEventListener("DOMContentLoaded", function () {
   wireRestorePicker();
   wireFleet();
   wireTheme();
+  wireFleetPulse();
 });
 // re-wire copy buttons swapped in by htmx
 document.body.addEventListener("htmx:afterSwap", wireCopy);

@@ -1,8 +1,6 @@
 {% extends "base.html" %}
 {% import "macros.html" as m %}
 {% block content %}
-{% if run.status.value == "running" %}<meta http-equiv="refresh" content="4">{% endif %}
-
 {% set st = run.stats %}
 {% set bd = st.get('breakdown') or {} %}
 <div class="row-between">
@@ -21,6 +19,14 @@
     {% endif %}
   </div>
 </div>
+
+{% if run.status.value == "running" %}
+<div class="run-progress panel" hx-get="/runs/{{ run.id }}/progress"
+     hx-trigger="load, every 2s" hx-swap="outerHTML" hx-target="this">
+  <div class="rp-head"><span class="rp-phase"><span class="dot s-run pulse"></span>Starting…</span></div>
+  <div class="rp-bar indet"><span></span></div>
+</div>
+{% endif %}
 
 <div class="readout" style="margin-top:22px;grid-template-columns:repeat(4,1fr)">
   <div class="cellv lead"><div class="lab">Snapshot</div><div class="val mono" style="font-size:var(--t-sm)">{{ run.snapshot_name or '—' }}</div></div>

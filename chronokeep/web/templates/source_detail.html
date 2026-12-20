@@ -24,6 +24,14 @@
   </div>
 </div>
 
+{% if show_progress %}
+<div class="run-progress panel" style="margin-top:18px" hx-get="/sources/{{ source.id }}/progress"
+     hx-trigger="load, every 2s" hx-swap="outerHTML" hx-target="this">
+  <div class="rp-head"><span class="rp-phase"><span class="dot s-run pulse"></span>Starting…</span></div>
+  <div class="rp-bar indet"><span></span></div>
+</div>
+{% endif %}
+
 <div class="readout" style="margin-top:22px">
   <div class="cellv lead">
     <div class="lab">Snapshots kept</div>

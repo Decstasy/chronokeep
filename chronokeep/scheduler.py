@@ -87,6 +87,11 @@ def next_run_time(source_id: int):
     return job.next_run_time if job else None
 
 
+def get_job(job_id: str):
+    """Look up a job by its id (e.g. 'manual:3'); None if not scheduled."""
+    return get_scheduler().get_job(job_id)
+
+
 def run_now(source_id: int, trigger: RunTrigger = RunTrigger.manual) -> None:
     """Fire a one-off backup immediately on the scheduler's thread pool."""
     get_scheduler().add_job(

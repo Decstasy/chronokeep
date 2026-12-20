@@ -30,6 +30,7 @@ def _no_scheduler(monkeypatch):
     monkeypatch.setattr("chronokeep.scheduler.upsert_job", lambda *a, **k: None)
     monkeypatch.setattr("chronokeep.scheduler.remove_job", lambda *a, **k: None)
     monkeypatch.setattr("chronokeep.scheduler.next_run_time", lambda *a, **k: None)
+    monkeypatch.setattr("chronokeep.scheduler.get_job", lambda *a, **k: None)
 
 
 @pytest.fixture

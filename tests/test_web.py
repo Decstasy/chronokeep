@@ -241,3 +241,50 @@ def test_blank_ssh_options_in_form_inherits_the_global_value(client):
         # defaults shouldn't be frozen as overrides either
         assert "ssh_port" not in src.settings_json
         assert "schedule_cron" not in src.settings_json
+
+
+def test_progress_and_pulse_endpoints(client):
+    from datetime import UTC, datetime
+
+    from chronokeep.db import SessionLocal
+    from chronokeep.engine import runner
+    from chronokeep.models import BackupRun, RunStatus, RunTrigger
+
+    client.post("/setup", data={"username":"admin","password":"sup3rsecret!","password2":"sup3rsecret!"},
+                follow_redirects=False)
+    client.post("/sources", data={"name":"Node","enabled":"on","ssh_host":"n.test","ssh_port":"22",
+        "ssh_user":"backup","auth_method":"key","include_paths":"/etc","retention":"7",
+        "schedule_cron":"0 2 * * *"}, follow_redirects=False)
+
+    with SessionLocal() as db:
+        from chronokeep.models import Source
+        sid = db.query(Source).first().id
+        run = BackupRun(source_id=sid, trigger=RunTrigger.manual, status=RunStatus.running,
+                        started_at=datetime.now(UTC))
+        db.add(run)
+        db.commit()
+        rid = run.id
+
+    # a running run with live progress renders the transferring fragment
+    runner._progress[rid] = {"phase":"transferring","pct":42,"bytes":40000000,
+                             "rate":"12.3MB/s","elapsed":"0:00:11","files":3,
+                             "chk_remaining":120,"chk_total":500}
+    try:
+        r = client.get(f"/runs/{rid}/progress")
+        assert r.status_code == 200
+        assert "Transferring" in r.text and "42%" in r.text and "left to check" in r.text
+        # source-scoped endpoint finds the running run too
+        assert "Transferring" in client.get(f"/sources/{sid}/progress").text
+    finally:
+        runner._progress.pop(rid, None)
+
+    # once finished, the fragment tells htmx to reload the page
+    with SessionLocal() as db:
+        db.get(BackupRun, rid).status = RunStatus.success
+        db.commit()
+    r = client.get(f"/runs/{rid}/progress")
+    assert r.status_code == 200 and r.headers.get("HX-Refresh") == "true"
+
+    # pulse returns a signature string and changes with run state
+    assert client.get("/fleet/pulse").status_code == 200
+    assert f"{sid}:{rid}:success" in client.get("/fleet/pulse").text
