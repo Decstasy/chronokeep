@@ -6,15 +6,25 @@ import re
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ... import crypto, scheduler
 from ...db import get_db
 from ...engine import ssh
-from ...models import AuthMethod, Source
+from ...models import AuthMethod, Organization, Source
 from ..deps import require_admin, require_user, templates
 
 router = APIRouter()
+
+
+def _default_org_id(db: Session) -> int:
+    org = db.scalar(select(Organization).order_by(Organization.id).limit(1))
+    if org is None:  # fresh install with no migration data — seed one
+        org = Organization(name="Default", slug="default", settings_json={})
+        db.add(org)
+        db.flush()
+    return org.id
 
 
 def _slugify(name: str) -> str:
@@ -98,6 +108,10 @@ async def create_source(
     form = dict(await request.form())
     source = Source(slug="")
     source.slug = _slugify(form["name"])
+    # Org/group selection UI lands in the next phase; attach to the default org.
+    source.organization_id = int(form.get("organization_id") or _default_org_id(db))
+    gid = form.get("group_id")
+    source.group_id = int(gid) if gid else None
     _apply_form(source, form)
     db.add(source)
     db.commit()

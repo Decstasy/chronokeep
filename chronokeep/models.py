@@ -27,9 +27,36 @@ class Base(DeclarativeBase):
     pass
 
 
+_MISSING = object()
+
+
+def _inherited(key: str) -> property:
+    """A Source property that reads the resolved value and writes a host override."""
+
+    def getter(self):
+        return self.effective[key]
+
+    def setter(self, value):
+        self.set_override(key, value)
+
+    return property(getter, setter)
+
+
 class AuthSource(str, enum.Enum):
     local = "local"
     ldap = "ldap"
+
+
+class Role(str, enum.Enum):
+    """A grant's capability within its scope (an org, or global if org is NULL)."""
+
+    admin = "admin"  # full control: config, run, restore, manage within scope
+    operator = "operator"  # run + restore; no config changes
+    viewer = "viewer"  # read-only
+
+
+# Severity order so a user with several grants gets the strongest.
+_ROLE_RANK = {Role.viewer: 1, Role.operator: 2, Role.admin: 3}
 
 
 class User(Base):
@@ -41,10 +68,72 @@ class User(Base):
     # NULL for externally-authenticated (LDAP) users
     password_hash: Mapped[str | None] = mapped_column(String(256), nullable=True)
     auth_source: Mapped[AuthSource] = mapped_column(Enum(AuthSource), default=AuthSource.local)
+    # Global super-administrator (you): full control over everything, incl. orgs,
+    # users, and privileged settings. Org-scoped power comes from memberships.
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     last_login: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    memberships: Mapped[list[Membership]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+
+    def role_for(self, org_id: int | None) -> Role | None:
+        """Strongest role this user has over ``org_id`` (global grants apply too)."""
+        if self.is_admin:
+            return Role.admin
+        best: Role | None = None
+        for m in self.memberships:
+            if m.org_id is None or m.org_id == org_id:
+                if best is None or _ROLE_RANK[m.role] > _ROLE_RANK[best]:
+                    best = m.role
+        return best
+
+
+class Organization(Base):
+    __tablename__ = "organizations"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(128), unique=True)
+    slug: Mapped[str] = mapped_column(String(128), unique=True, index=True)
+    # Inheritable setting overrides for every host in this org (see settings_keys).
+    settings_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+    groups: Mapped[list[Group]] = relationship(
+        back_populates="organization", cascade="all, delete-orphan"
+    )
+
+
+class Group(Base):
+    __tablename__ = "groups"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[int] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(128))
+    slug: Mapped[str] = mapped_column(String(128), index=True)
+    settings_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+    organization: Mapped[Organization] = relationship(back_populates="groups")
+
+
+class Membership(Base):
+    """A user's role over one organization, or globally when ``org_id`` is NULL."""
+
+    __tablename__ = "memberships"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    org_id: Mapped[int | None] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    role: Mapped[Role] = mapped_column(Enum(Role), default=Role.viewer)
+
+    user: Mapped[User] = relationship(back_populates="memberships")
 
 
 class AuthMethod(str, enum.Enum):
@@ -63,45 +152,35 @@ class Source(Base):
     slug: Mapped[str] = mapped_column(String(128), unique=True, index=True)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
 
-    # --- transport ---
+    # --- placement in the Org > Group > Host tree ---
+    organization_id: Mapped[int] = mapped_column(
+        ForeignKey("organizations.id", ondelete="RESTRICT"), index=True
+    )
+    group_id: Mapped[int | None] = mapped_column(
+        ForeignKey("groups.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    organization: Mapped[Organization] = relationship()
+    group: Mapped[Group | None] = relationship()
+
+    # --- identity / transport (per-host, never inherited) ---
     ssh_host: Mapped[str] = mapped_column(String(256))
-    ssh_port: Mapped[int] = mapped_column(Integer, default=22)
-    ssh_user: Mapped[str] = mapped_column(String(128), default="root")
     auth_method: Mapped[AuthMethod] = mapped_column(Enum(AuthMethod), default=AuthMethod.key)
     # Fernet-encrypted secret: the dedicated SSH private key (key auth) or the
-    # password (password auth). Never stored in the clear.
+    # password (password auth). Never stored in the clear. Secrets stay per-host.
     secret_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
-    # This host's SSH public key — safe to display; what the operator installs.
     ssh_public_key: Mapped[str | None] = mapped_column(Text, nullable=True)
-    # One-level undo for key regeneration: the outgoing keypair is kept here so
-    # a mis-clicked "regenerate" can be restored.
     prev_secret_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
     prev_ssh_public_key: Mapped[str | None] = mapped_column(Text, nullable=True)
-    # Reserved for a future Vault reference (left for later).
     secret_ref: Mapped[str | None] = mapped_column(String(512), nullable=True)
 
-    # --- what to back up ---
-    include_paths: Mapped[list] = mapped_column(JSON, default=list)
-    exclude_patterns: Mapped[list] = mapped_column(JSON, default=list)
-    one_file_system: Mapped[bool] = mapped_column(Boolean, default=False)
-
-    # --- where / retention / schedule ---
-    dest_subdir: Mapped[str] = mapped_column(String(256))  # relative to storage_dir
-    retention: Mapped[int] = mapped_column(Integer, default=7)  # snapshots to keep
-    # On-disk bytes of this source's whole snapshot chain (hardlinks counted once),
-    # cached at the end of each run — snapshots are immutable between runs, so it
-    # stays exact until the next one. Avoids walking the tree per dashboard load.
+    # --- storage (per-host) ---
+    dest_subdir: Mapped[str] = mapped_column(String(256))  # system-assigned; relative to storage_dir
     storage_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    schedule_cron: Mapped[str] = mapped_column(String(128), default="0 2 * * *")
 
-    # --- advanced / tuning ---
-    bandwidth_limit_kbps: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    timeout_seconds: Mapped[int] = mapped_column(Integer, default=6 * 3600)
-    extra_rsync_args: Mapped[list] = mapped_column(JSON, default=list)
-    # Extra ssh -o options for this source; blank falls back to the global default.
-    extra_ssh_options: Mapped[str | None] = mapped_column(Text, nullable=True)
-    pre_hook: Mapped[str | None] = mapped_column(Text, nullable=True)
-    post_hook: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # --- inheritable settings overrides (see settings_keys / settings_resolve) ---
+    # Only the keys this host overrides; absent keys inherit group > org > global.
+    # Read the *resolved* values via the same-named properties below.
+    settings_json: Mapped[dict] = mapped_column(JSON, default=dict)
 
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
@@ -111,6 +190,52 @@ class Source(Base):
         cascade="all, delete-orphan",
         order_by="BackupRun.started_at.desc()",
     )
+
+    # --- resolved-settings shim: reads keep working under the old field names ---
+    @property
+    def effective(self) -> dict:
+        eff = self.__dict__.get("_eff")
+        if eff is None:
+            from . import settings_resolve
+
+            eff = settings_resolve.resolve_source(self)
+            self.__dict__["_eff"] = eff
+        return eff
+
+    def clear_resolved(self) -> None:
+        """Drop the memoized effective settings after changing any override."""
+        self.__dict__.pop("_eff", None)
+
+    def set_override(self, key: str, value) -> None:
+        """Set one override on this host and invalidate the resolved cache."""
+        d = dict(self.settings_json or {})
+        d[key] = value
+        self.settings_json = d
+        self.clear_resolved()
+
+    def clear_override(self, key: str) -> None:
+        """Remove an override so the key inherits from group/org/global again."""
+        d = dict(self.settings_json or {})
+        if d.pop(key, _MISSING) is not _MISSING:
+            self.settings_json = d
+            self.clear_resolved()
+
+    # Each inheritable field reads the resolved value and, when written, becomes
+    # an explicit host override. Forms use set_override/clear_override for the
+    # inherit-vs-override tri-state.
+    ssh_port = _inherited("ssh_port")
+    ssh_user = _inherited("ssh_user")
+    retention = _inherited("retention")
+    schedule_cron = _inherited("schedule_cron")
+    include_paths = _inherited("include_paths")
+    exclude_patterns = _inherited("exclude_patterns")
+    one_file_system = _inherited("one_file_system")
+    bandwidth_limit_kbps = _inherited("bandwidth_limit_kbps")
+    timeout_seconds = _inherited("timeout_seconds")
+    extra_rsync_args = _inherited("extra_rsync_args")
+    extra_ssh_options = _inherited("extra_ssh_options")
+    pre_hook = _inherited("pre_hook")
+    post_hook = _inherited("post_hook")
 
 
 class RunStatus(str, enum.Enum):

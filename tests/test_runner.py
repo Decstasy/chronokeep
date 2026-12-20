@@ -5,7 +5,11 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from chronokeep.engine.runner import _parse_stats, reconcile_interrupted_runs
-from chronokeep.models import AuthMethod, BackupRun, RunStatus, RunTrigger, Source
+from chronokeep.models import AuthMethod, BackupRun, Organization, RunStatus, RunTrigger, Source
+
+
+def _org_id(db):
+    return db.query(Organization).first().id
 
 # Real --stats from a German-locale rsync ('.' groups thousands, ',' is decimal).
 _DE_STATS = """\
@@ -82,6 +86,7 @@ def test_parse_stats_never_raises_on_junk():
 def test_reconcile_marks_orphaned_running_as_failed(db_session):
     src = Source(
         name="x", slug="x", dest_subdir="x", ssh_host="h", ssh_port=22, ssh_user="u",
+        organization_id=_org_id(db_session),
         auth_method=AuthMethod.agent, retention=3, schedule_cron="0 2 * * *",
         include_paths=["/etc"], exclude_patterns=[], one_file_system=False,
         timeout_seconds=3600, extra_rsync_args=[],
@@ -107,6 +112,7 @@ def test_reconcile_marks_orphaned_running_as_failed(db_session):
 def _mk_source(db):
     src = Source(
         name="y", slug="y", dest_subdir="y", ssh_host="h", ssh_port=22, ssh_user="u",
+        organization_id=_org_id(db),
         auth_method=AuthMethod.agent, retention=3, schedule_cron="0 2 * * *",
         include_paths=["/etc"], exclude_patterns=[], one_file_system=False,
         timeout_seconds=3600, extra_rsync_args=[],

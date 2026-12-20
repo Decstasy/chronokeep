@@ -55,3 +55,54 @@ def test_init_db_is_idempotent(clean_db):
     dbmod.init_db()
     dbmod.init_db()  # second call must be a no-op, not an error
     assert "alembic_version" in sa.inspect(dbmod.engine).get_table_names()
+
+
+def test_0005_preserves_effective_config_and_copies_only_non_defaults(clean_db):
+    """Migrating to the org/group schema must not change any host's effective
+    config, and defaults must be left to inherit (not frozen as overrides)."""
+    import json
+
+    from alembic import command
+
+    from chronokeep.db import _alembic_config
+    from chronokeep.models import Organization, Source
+
+    _wipe()
+    cfg = _alembic_config()
+    command.upgrade(cfg, "2f96199c4ef7")  # 0004: pre-org schema, old columns present
+
+    # A host that overrides some fields and leaves others at the default.
+    with dbmod.engine.begin() as conn:
+        conn.exec_driver_sql(
+            "INSERT INTO sources (name, slug, enabled, ssh_host, ssh_port, ssh_user, "
+            "auth_method, include_paths, exclude_patterns, one_file_system, dest_subdir, "
+            "retention, schedule_cron, timeout_seconds, extra_rsync_args, created_at, "
+            "updated_at) VALUES "
+            "('h','h',1,'host.test',22,'backup','key','[\"/etc\",\"/root\"]','[]',0,'h',"
+            "200,'0 2 * * *',21600,'[]','2026-01-01 00:00:00','2026-01-01 00:00:00')"
+        )
+
+    command.upgrade(cfg, "head")  # 0005
+
+    with dbmod.SessionLocal() as db:
+        src = db.query(Source).filter_by(slug="h").one()
+        # effective config is unchanged
+        assert src.retention == 200
+        assert src.ssh_user == "backup"
+        assert src.ssh_port == 22
+        assert src.include_paths == ["/etc", "/root"]
+        assert src.schedule_cron == "0 2 * * *"
+        assert src.timeout_seconds == 21600
+        # attached to the Default org
+        org = db.query(Organization).filter_by(slug="default").one()
+        assert src.organization_id == org.id
+        # only NON-default values were frozen as overrides; defaults inherit
+        overrides = src.settings_json
+        assert overrides.get("retention") == 200
+        assert overrides.get("ssh_user") == "backup"
+        assert "ssh_port" not in overrides  # default 22 -> inherits
+        assert "schedule_cron" not in overrides  # default cron -> inherits
+        assert "timeout_seconds" not in overrides
+        # include_paths is host-specific (differs from default []), so it's kept
+        assert overrides.get("include_paths") == ["/etc", "/root"]
+        json.dumps(overrides)  # serializable
