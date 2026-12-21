@@ -24,11 +24,14 @@ more than one.
 - ♻️ **Recycle, don't delete** — the oldest snapshot is *renamed* (O(1)) into the
   new one instead of a slow `rm -rf`, exactly as the original design intended.
 - 🖥️ **Web admin** — a dashboard that shows each source's **retention ribbon**,
-  health, dedup ratio, and run history at a glance, with fleet-wide disk
-  totals and live search / filter / sort built for hundreds of hosts.
-- ⏱️ **Per-source scheduling & retention** — a cron expression and a "keep N"
-  count per source; APScheduler runs them. Run on demand, or **abort** a run in
-  progress.
+  health, dedup ratio, and run history at a glance, with fleet-wide disk totals
+  and live search, sort, and filtering by status, organization or group — built
+  for hundreds of hosts.
+- ⏱️ **Per-source scheduling & retention** — a point-and-click **schedule
+  builder** (every N minutes/hours, daily, specific hours, monthly, with
+  weekday picks) or a raw cron expression, with a live next-run preview and a
+  "keep N" count per source; schedules run in the server's local time.
+  APScheduler runs them — on demand too, or **abort** a run in progress.
 - 📈 **Live run progress** — a triggered run shows its phase, percent, transfer
   rate and files-to-go in real time; the fleet and run pages auto-refresh while
   anything is running and settle the moment it finishes.
@@ -43,7 +46,8 @@ more than one.
   (most-specific wins, blank = inherit). Scoped **RBAC** (admin / operator /
   viewer, per organization or global) governs every route; one tenant can't see
   or touch another's hosts, and code-execution settings (hooks, `rsh`, proxy
-  commands) stay global-admin-only.
+  commands) stay global-admin-only. A group's page lists the hosts assigned to
+  it and can detach them; the fleet can be filtered down to any org or group.
 - 🔐 **Pluggable auth** — local Argon2 users and LDAP.
 - 🔑 **Per-host SSH keys, encrypted at rest** — each source gets its own
   generated ed25519 keypair; private keys and passwords are stored
@@ -165,7 +169,7 @@ hard-link basis, so an interrupted run never corrupts the chain.
 | **Include paths** | Remote absolute paths to back up (recreated under the snapshot with `rsync -R`). |
 | **Exclude patterns** | rsync `--exclude` patterns. |
 | **Keep** | Retention — how many snapshots to keep. |
-| **Schedule** | Cron expression (UTC). |
+| **Schedule** | A point-and-click builder (every N minutes/hours, daily, specific hours, monthly, with weekday picks) or a raw cron expression, with a live next-run preview; runs in the server's **local time** on a 24-hour clock. Settable per host or inherited from the org/group. |
 | **Auth method** | Managed SSH key / forwarded ssh-agent / password (legacy). |
 | **Advanced** | Destination subdir, one-file-system, bandwidth cap, timeout, extra rsync args, **extra SSH options**, pre/post shell hooks. |
 
