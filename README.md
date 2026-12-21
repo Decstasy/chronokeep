@@ -114,6 +114,13 @@ migrations on first start (the org/group tables, nested groups, per-org host
 names). Existing hosts land in a **Default** organization, and your first admin
 keeps full access — nothing else changes until you create more orgs or users.
 
+**Schedules now run in local time, not UTC.** A cron like `0 2 * * *` fires at
+02:00 in the server's timezone (and the dashboard shows times there too). Set
+**`TZ`** to your zone — in `.env` / `docker-compose.yml` for Docker, or the host
+environment for a bare run; it defaults to **UTC**. An existing `0 2 * * *` that
+used to fire at 02:00 UTC will now fire at 02:00 *local* once `TZ` is set, so
+re-check your schedules after upgrading.
+
 ---
 
 ## How a run works
