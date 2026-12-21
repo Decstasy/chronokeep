@@ -458,9 +458,11 @@ pre.term.short { max-height: 13rem; }
 .sched-row.col { flex-direction: column; align-items: stretch; gap: 8px; }
 .sched-row.col .sched-days-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .sched-body .sched-freq { max-width: 220px; }
-.sched-body .sched-time { width: 130px; }
 .sched-body .sched-numin { width: 72px; text-align: center; }
 .sched-row select:not(.sched-freq) { width: auto; min-width: 72px; }
+.sched-body .sched-time { display: inline-flex; align-items: center; gap: 5px; }
+.sched-body .sched-time select { min-width: 56px; }
+.sched-colon { color: var(--faint); }
 .sched-days, .sched-hours { display: flex; flex-wrap: wrap; gap: 6px; }
 .dchip, .hchip {
   min-width: 42px; padding: 5px 9px; border: 1px solid var(--line-2); border-radius: 7px;

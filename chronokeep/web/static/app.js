@@ -230,6 +230,11 @@ function wireScheduleOne(root) {
   var dayNames = { 0: "Sun", 1: "Mon", 2: "Tue", 3: "Wed", 4: "Thu", 5: "Fri", 6: "Sat" };
 
   function val(sel) { var el = $(sel); return el ? el.value : ""; }
+  function pad2(n) { return ("0" + n).slice(-2); }
+  // The time picker is two 24h selects (hour 0-23, minute 0-59) rather than an
+  // <input type="time">, whose AM/PM display follows the browser locale.
+  function readTime() { return pad2(val("[data-sched-th]") || "2") + ":" + pad2(val("[data-sched-tm]") || "0"); }
+  function writeTime(h, m) { setVal("[data-sched-th]", String(+h)); setVal("[data-sched-tm]", String(+m)); }
   function selectedDays() {
     return Array.prototype.slice.call(root.querySelectorAll(".dchip.on")).map(function (b) { return +b.getAttribute("data-d"); });
   }
@@ -258,7 +263,7 @@ function wireScheduleOne(root) {
       cron = m + " " + (nh === 1 ? "*" : "*/" + nh) + " * * *";
       text = (nh === 1 ? "Every hour" : "Every " + nh + " hours") + " at :" + ("0" + m).slice(-2);
     } else if (f === "daily") {
-      var t = (val("[data-sched-time]") || "02:00").split(":"), days = selectedDays();
+      var t = readTime().split(":"), days = selectedDays();
       cron = (+t[1]) + " " + (+t[0]) + " * * " + dowField(days);
       text = "At " + t[0] + ":" + t[1] + ", " + daysPhrase(days);
     } else if (f === "hours") {
@@ -270,7 +275,7 @@ function wireScheduleOne(root) {
       cron = hm + " " + hrs.join(",") + " * * " + dowField(d2);
       text = "At :" + ("0" + hm).slice(-2) + " past " + hrs.map(function (h) { return ("0" + h).slice(-2); }).join(", ") + ", " + daysPhrase(d2);
     } else if (f === "monthly") {
-      var tm = (val("[data-sched-time]") || "02:00").split(":"), dom = +val("[data-sched-dom]") || 1;
+      var tm = readTime().split(":"), dom = +val("[data-sched-dom]") || 1;
       cron = (+tm[1]) + " " + (+tm[0]) + " " + dom + " * *";
       text = "At " + tm[0] + ":" + tm[1] + ", on day " + dom + " of the month";
     }
@@ -352,7 +357,7 @@ function wireScheduleOne(root) {
       var days = parseDow(dow);
       if (days !== null) {
         if (/^\d+$/.test(h)) {  // single hour -> Daily
-          freq.value = "daily"; setVal("[data-sched-time]", ("0" + h).slice(-2) + ":" + ("0" + mi).slice(-2)); setDays(days); return true;
+          freq.value = "daily"; writeTime(h, mi); setDays(days); return true;
         }
         if (/^\d+(,\d+)+$/.test(h)) {  // hour list -> Specific hours
           freq.value = "hours"; setVal("[data-sched-hrmin]", mi);
@@ -361,7 +366,7 @@ function wireScheduleOne(root) {
       }
     }
     if (/^\d+$/.test(mi) && /^\d+$/.test(h) && /^\d+$/.test(dom) && mon === "*" && dow === "*") {
-      freq.value = "monthly"; setVal("[data-sched-time]", ("0" + h).slice(-2) + ":" + ("0" + mi).slice(-2)); setVal("[data-sched-dom]", dom); return true;
+      freq.value = "monthly"; writeTime(h, mi); setVal("[data-sched-dom]", dom); return true;
     }
     return false;
   }

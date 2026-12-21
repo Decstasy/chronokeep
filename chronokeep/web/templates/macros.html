@@ -82,7 +82,11 @@
       </div>
 
       <div class="sched-row" data-sched-for="daily monthly">
-        <span>at</span><input type="time" value="02:00" data-sched-time class="sched-time">
+        <span>at</span>
+        <span class="sched-time">
+          <select data-sched-th aria-label="Hour (24h)">{% for h in range(24) %}<option value="{{ h }}"{{ ' selected' if h == 2 }}>{{ '%02d'|format(h) }}</option>{% endfor %}</select><span class="sched-colon">:</span><select data-sched-tm aria-label="Minute">{% for m in range(60) %}<option value="{{ m }}"{{ ' selected' if m == 0 }}>{{ '%02d'|format(m) }}</option>{% endfor %}</select>
+        </span>
+        <span class="muted" style="font-size:var(--t-xs)">24h</span>
       </div>
 
       <div class="sched-row" data-sched-for="monthly">
