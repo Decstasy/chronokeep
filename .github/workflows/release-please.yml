@@ -15,7 +15,7 @@ jobs:
       # Reads release-please-config.json + .release-please-manifest.json.
       # On pushes to main it maintains a release PR (version bump + CHANGELOG);
       # merging that PR tags vX.Y.Z and cuts a GitHub Release.
-      - uses: googleapis/release-please-action@v4
+      - uses: googleapis/release-please-action@v5
         id: release
 
       # release-please bumps the version in pyproject.toml and chronokeep/__init__.py
