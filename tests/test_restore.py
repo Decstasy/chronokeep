@@ -61,6 +61,20 @@ def test_browse_descends_into_subpath(populated):
     assert hosts.size > 0
 
 
+def test_browse_tolerates_dangling_symlink(populated):
+    """A snapshot can contain a symlink whose target wasn't backed up (e.g.
+    /etc/mtab -> /proc/self/mounts). browse() must list it, not 500."""
+    source, snap = populated
+    storage = get_settings().storage_dir
+    etc = storage / "acme" / snap / "etc"
+    (etc / "mtab").symlink_to("/proc/self/mounts/does-not-exist")
+
+    entries = restore.browse(source, snap, "etc")
+    by_name = {e.name: e for e in entries}
+    assert "mtab" in by_name  # listed, no exception
+    assert not by_name["mtab"].is_dir  # a symlink is shown as a leaf, not followed
+
+
 def test_browse_rejects_path_traversal(populated):
     source, snap = populated
     with pytest.raises(ValueError):

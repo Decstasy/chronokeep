@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import stat as statmod
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -37,12 +38,20 @@ def browse(source: Source, snapshot: str, subpath: str = "") -> list[Entry]:
     if not target.exists():
         return []
     entries: list[Entry] = []
-    for p in sorted(target.iterdir(), key=lambda x: (not x.is_dir(), x.name)):
+    for p in target.iterdir():
         if p.name == ".chronokeep-complete":
             continue
-        st = p.stat()
+        try:
+            # lstat, not stat: a snapshot faithfully contains symlinks, and a
+            # backed-up dangling link (e.g. /etc/mtab -> a /proc path) would make
+            # a following stat() raise FileNotFoundError and 500 the whole listing.
+            st = p.lstat()
+        except OSError:
+            # Entry vanished between iterdir() and lstat() — just skip it.
+            continue
         rel = str(p.relative_to(base))
-        entries.append(Entry(p.name, rel, p.is_dir(), st.st_size, st.st_nlink))
+        entries.append(Entry(p.name, rel, statmod.S_ISDIR(st.st_mode), st.st_size, st.st_nlink))
+    entries.sort(key=lambda e: (not e.is_dir, e.name))
     return entries
 
 
