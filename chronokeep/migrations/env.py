@@ -39,13 +39,27 @@ def run_migrations_online() -> None:
     from chronokeep.db import engine
 
     with engine.connect() as connection:
-        context.configure(
-            connection=connection,
-            target_metadata=target_metadata,
-            render_as_batch=True,
-        )
-        with context.begin_transaction():
-            context.run_migrations()
+        # SQLite performs an ALTER in "batch" mode by copying rows into a new
+        # table and DROPping the old one. With foreign_keys ON, that DROP does an
+        # implicit row-delete that fires ON DELETE CASCADE on child tables — so a
+        # rebuild of `sources` would wipe every `backup_runs` row. Disable FK
+        # enforcement for the migration (set on the raw connection, since the
+        # pragma is a no-op inside a transaction); the migrations own schema
+        # correctness, and enforcement resumes on the app's own connections.
+        is_sqlite = connection.dialect.name == "sqlite"
+        if is_sqlite:
+            connection.connection.dbapi_connection.execute("PRAGMA foreign_keys=OFF")
+        try:
+            context.configure(
+                connection=connection,
+                target_metadata=target_metadata,
+                render_as_batch=True,
+            )
+            with context.begin_transaction():
+                context.run_migrations()
+        finally:
+            if is_sqlite:
+                connection.connection.dbapi_connection.execute("PRAGMA foreign_keys=ON")
 
 
 if context.is_offline_mode():

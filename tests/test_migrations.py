@@ -57,6 +57,52 @@ def test_init_db_is_idempotent(clean_db):
     assert "alembic_version" in sa.inspect(dbmod.engine).get_table_names()
 
 
+def test_0007_rebuild_preserves_backup_runs(clean_db):
+    """0007 rebuilds `sources` in batch mode (copy + DROP old table). With FK
+    enforcement on, that DROP would cascade-delete backup_runs — migrations must
+    run with foreign_keys OFF so history survives the upgrade."""
+    from alembic import command
+
+    from chronokeep.db import _alembic_config
+    from chronokeep.models import (
+        AuthMethod,
+        BackupRun,
+        Organization,
+        RunStatus,
+        RunTrigger,
+        Source,
+        utcnow,
+    )
+
+    _wipe()
+    cfg = _alembic_config()
+    command.upgrade(cfg, "8b2d3e4f5a61")  # 0006: before the per-org-name rebuild
+
+    with dbmod.SessionLocal() as db:
+        org = db.query(Organization).first()
+        src = Source(
+            organization_id=org.id, name="web01", slug="web01", dest_subdir="web01",
+            ssh_host="h", ssh_port=22, ssh_user="u", auth_method=AuthMethod.key,
+            retention=7, schedule_cron="0 2 * * *", timeout_seconds=3600, enabled=True,
+            include_paths=["/etc"], exclude_patterns=[], one_file_system=False, extra_rsync_args=[],
+        )
+        db.add(src)
+        db.flush()
+        db.add_all(
+            BackupRun(source_id=src.id, trigger=RunTrigger.manual, status=RunStatus.success,
+                      started_at=utcnow(), log="")
+            for _ in range(3)
+        )
+        db.commit()
+
+    command.upgrade(cfg, "head")  # 0007: the sources rebuild
+
+    with dbmod.SessionLocal() as db:
+        assert db.query(BackupRun).count() == 3  # history survived the rebuild
+        # and FK enforcement is restored for the app's own connections
+        assert db.execute(sa.text("PRAGMA foreign_keys")).scalar() == 1
+
+
 def test_0005_preserves_effective_config_and_copies_only_non_defaults(clean_db):
     """Migrating to the org/group schema must not change any host's effective
     config, and defaults must be left to inherit (not frozen as overrides)."""
