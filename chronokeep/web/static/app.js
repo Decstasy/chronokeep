@@ -71,15 +71,32 @@ function wireFleet() {
   var countEl = document.querySelector("[data-fleet-count]");
   var sevRank = { failed: 0, overdue: 1, running: 2, idle: 3, healthy: 4 };
 
+  // Each sort key has a sensible first-click direction; clicking the active
+  // key again flips it. (name A→Z, most-severe first, stalest first, largest first.)
+  var defaultDir = { name: "asc", status: "asc", stale: "asc", size: "desc" };
+
   function params() { return new URLSearchParams(location.search); }
   function current() {
     var p = params();
-    return { q: (p.get("q") || "").toLowerCase(), state: p.get("state") || "", sort: p.get("sort") || "name" };
+    var sort = p.get("sort") || "name";
+    var dir = p.get("dir") || defaultDir[sort] || "asc";
+    return { q: (p.get("q") || "").toLowerCase(), state: p.get("state") || "", sort: sort, dir: dir };
   }
   function setParam(k, v) {
     var p = params();
     if (v) p.set(k, v); else p.delete(k);
     history.replaceState(null, "", location.pathname + (p.toString() ? "?" + p.toString() : ""));
+  }
+
+  // Ascending comparator for a given key; direction is applied by the caller.
+  function cmpAsc(a, b, sort) {
+    if (sort === "size") return (+a.getAttribute("data-size") || -1) - (+b.getAttribute("data-size") || -1);
+    if (sort === "stale") return (+a.getAttribute("data-ok") || 0) - (+b.getAttribute("data-ok") || 0);
+    if (sort === "status") {
+      var d = sevRank[a.getAttribute("data-state")] - sevRank[b.getAttribute("data-state")];
+      if (d) return d;
+    }
+    return a.getAttribute("data-name").localeCompare(b.getAttribute("data-name"));
   }
 
   function apply() {
@@ -95,19 +112,14 @@ function wireFleet() {
     var empty = fleet.querySelector("[data-fleet-empty]");
     if (empty) empty.hidden = shown !== 0;
 
-    var sorted = rows.slice().sort(function (a, b) {
-      if (st.sort === "size") return (+b.getAttribute("data-size") || -1) - (+a.getAttribute("data-size") || -1);
-      if (st.sort === "stale") return (+a.getAttribute("data-ok") || 0) - (+b.getAttribute("data-ok") || 0);
-      if (st.sort === "status") {
-        var d = sevRank[a.getAttribute("data-state")] - sevRank[b.getAttribute("data-state")];
-        if (d) return d;
-      }
-      return a.getAttribute("data-name").localeCompare(b.getAttribute("data-name"));
-    });
+    var sorted = rows.slice().sort(function (a, b) { return cmpAsc(a, b, st.sort); });
+    if (st.dir === "desc") sorted.reverse();
     sorted.forEach(function (r) { fleet.appendChild(r); });
 
     document.querySelectorAll("[data-sort]").forEach(function (b) {
-      b.classList.toggle("on", b.getAttribute("data-sort") === st.sort);
+      var active = b.getAttribute("data-sort") === st.sort;
+      b.classList.toggle("on", active);
+      if (active) b.setAttribute("data-dir", st.dir); else b.removeAttribute("data-dir");
     });
     document.querySelectorAll("[data-chip]").forEach(function (c) {
       c.classList.toggle("on", c.getAttribute("data-chip") === st.state);
@@ -119,7 +131,18 @@ function wireFleet() {
     search.addEventListener("input", function () { setParam("q", search.value.trim()); apply(); });
   }
   document.querySelectorAll("[data-sort]").forEach(function (b) {
-    b.addEventListener("click", function (e) { e.preventDefault(); setParam("sort", b.getAttribute("data-sort")); apply(); });
+    b.addEventListener("click", function (e) {
+      e.preventDefault();
+      var st = current();
+      var key = b.getAttribute("data-sort");
+      if (st.sort === key) {
+        setParam("dir", st.dir === "asc" ? "desc" : "asc");  // re-click flips direction
+      } else {
+        setParam("sort", key);
+        setParam("dir", defaultDir[key] || "asc");           // new key → its default
+      }
+      apply();
+    });
   });
   document.querySelectorAll("[data-chip]").forEach(function (c) {
     c.addEventListener("click", function (e) {

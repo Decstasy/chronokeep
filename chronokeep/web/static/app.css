@@ -79,6 +79,9 @@
 }
 
 *, *::before, *::after { box-sizing: border-box; }
+/* The [hidden] attribute (toggled by the fleet search/filter JS) must always
+   win over an element's own `display` rule, or filtered rows never hide. */
+[hidden] { display: none !important; }
 html, body { margin: 0; }
 body {
   background:
@@ -262,6 +265,8 @@ h2.sect::first-letter { text-transform: uppercase; }
 .sortbtn { color: var(--muted); }
 .sortbtn:hover { color: var(--text); }
 .sortbtn.on { color: var(--brass-2); border-bottom: 1px solid var(--brass-2); padding-bottom: 1px; }
+.sortbtn[data-dir="asc"]::after { content: " \2191"; }  /* ↑ */
+.sortbtn[data-dir="desc"]::after { content: " \2193"; } /* ↓ */
 
 /* ---------- focusable info tooltip (hover + keyboard) ----------- */
 .tip {
