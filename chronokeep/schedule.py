@@ -81,6 +81,20 @@ def next_fire(cron: str, now: datetime) -> datetime | None:
     return _fire(cron, now, "next")
 
 
+def upcoming(cron: str, now: datetime, count: int = 3) -> list[datetime]:
+    """The next `count` fires after `now`, as aware UTC. Empty if cron is invalid."""
+    from croniter import croniter
+
+    if not is_valid_cron(cron):
+        return []
+    local = _as_utc(now).astimezone(local_tz())
+    try:
+        it = croniter(str(cron).strip(), local)
+        return [it.get_next(datetime).astimezone(UTC) for _ in range(count)]
+    except (ValueError, KeyError, AttributeError):
+        return []
+
+
 def health_of(source, last, now: datetime) -> tuple[Health, str]:
     """Derive (state, label) for a source from its most recent run and the clock.
 

@@ -212,6 +212,200 @@ function wireOrgGroup() {
   sync();
 }
 
+// Schedule builder: a friendly "Simple" mode (frequency + day/hour pickers) over
+// a raw "Cron" field (the real schedule_cron input). The Simple controls COMPOSE a
+// cron string into that field; a debounced server call renders the next run times so
+// the preview can't drift from the scheduler. Like the rest of the UI, this needs JS.
+function wireSchedule() {
+  var root = document.querySelector("[data-schedule]");
+  if (!root) return;
+  var $ = function (s) { return root.querySelector(s); };
+  var cronInput = $("[data-sched-cron]");
+  var freq = $("[data-sched-freq]");
+  var inherit = $("[data-sched-inherit]");
+  var body = $("[data-sched-body]");
+  var summary = $("[data-sched-summary]");
+  var preview = $("[data-sched-preview]");
+  var dayNames = { 0: "Sun", 1: "Mon", 2: "Tue", 3: "Wed", 4: "Thu", 5: "Fri", 6: "Sat" };
+
+  function val(sel) { var el = $(sel); return el ? el.value : ""; }
+  function selectedDays() {
+    return Array.prototype.slice.call(root.querySelectorAll(".dchip.on")).map(function (b) { return +b.getAttribute("data-d"); });
+  }
+  function selectedHours() {
+    return Array.prototype.slice.call(root.querySelectorAll(".hchip.on")).map(function (b) { return +b.getAttribute("data-h"); }).sort(function (a, b) { return a - b; });
+  }
+  function dowField(days) {               // [] or all 7 -> "*", else sorted CSV
+    if (days.length === 0 || days.length === 7) return "*";
+    return days.slice().sort(function (a, b) { return a - b; }).join(",");
+  }
+  function daysPhrase(days) {
+    if (days.length === 0 || days.length === 7) return "every day";
+    var s = days.slice().sort(function (a, b) { return a - b; }).join(",");
+    if (s === "1,2,3,4,5") return "Mon–Fri";
+    if (s === "0,6") return "weekends";
+    return days.slice().sort(function (a, b) { return a - b; }).map(function (d) { return dayNames[d]; }).join(", ");
+  }
+
+  // Build a cron string + a short human summary from the Simple controls.
+  function compose() {
+    var f = freq.value, cron = "", text = "";
+    if (f === "minutes") {
+      var n = val("[data-sched-nmin]"); cron = "*/" + n + " * * * *"; text = "Every " + n + " minutes";
+    } else if (f === "hourly") {
+      var nh = +val("[data-sched-nhour]"), m = +val("[data-sched-hmin]") || 0;
+      cron = m + " " + (nh === 1 ? "*" : "*/" + nh) + " * * *";
+      text = (nh === 1 ? "Every hour" : "Every " + nh + " hours") + " at :" + ("0" + m).slice(-2);
+    } else if (f === "daily") {
+      var t = (val("[data-sched-time]") || "02:00").split(":"), days = selectedDays();
+      cron = (+t[1]) + " " + (+t[0]) + " * * " + dowField(days);
+      text = "At " + t[0] + ":" + t[1] + ", " + daysPhrase(days);
+    } else if (f === "hours") {
+      var hm = +val("[data-sched-hrmin]") || 0, hrs = selectedHours(), d2 = selectedDays();
+      if (!hrs.length) {           // nothing to compose — nudge instead of inventing 00:00
+        if (summary) summary.textContent = "Pick at least one hour.";
+        return "";
+      }
+      cron = hm + " " + hrs.join(",") + " * * " + dowField(d2);
+      text = "At :" + ("0" + hm).slice(-2) + " past " + hrs.map(function (h) { return ("0" + h).slice(-2); }).join(", ") + ", " + daysPhrase(d2);
+    } else if (f === "monthly") {
+      var tm = (val("[data-sched-time]") || "02:00").split(":"), dom = +val("[data-sched-dom]") || 1;
+      cron = (+tm[1]) + " " + (+tm[0]) + " " + dom + " * *";
+      text = "At " + tm[0] + ":" + tm[1] + ", on day " + dom + " of the month";
+    }
+    if (summary) summary.textContent = text;
+    return cron;
+  }
+
+  function showRows() {
+    var f = freq.value;
+    root.querySelectorAll("[data-sched-for]").forEach(function (row) {
+      row.hidden = row.getAttribute("data-sched-for").split(" ").indexOf(f) === -1;
+    });
+  }
+
+  var timer = null;
+  function refreshPreview() {
+    var cron = cronInput.value.trim();
+    if (!cron) { preview.textContent = "Choose a schedule to see when it runs."; return; }
+    clearTimeout(timer);
+    timer = setTimeout(function () {
+      fetch("/schedule/preview?cron=" + encodeURIComponent(cron), { credentials: "same-origin" })
+        .then(function (r) { return r.ok ? r.text() : null; })
+        .then(function (t) { if (t !== null) preview.innerHTML = t; })
+        .catch(function () {});
+    }, 300);
+  }
+
+  // Simple controls changed -> recompose into the cron field, then preview.
+  function onSimpleChange() { showRows(); cronInput.value = compose(); refreshPreview(); }
+
+  // Switching into "Specific hours" with nothing lit: seed a sensible default so the
+  // user starts from a valid schedule rather than an empty one.
+  function onFreqChange() {
+    if (freq.value === "hours" && !selectedHours().length) setHours([2]);
+    onSimpleChange();
+  }
+
+  function setMode(mode) {
+    root.querySelectorAll("[data-sched-mode]").forEach(function (b) { b.classList.toggle("on", b.getAttribute("data-sched-mode") === mode); });
+    $('[data-sched-panel="simple"]').hidden = mode !== "simple";
+    $('[data-sched-panel="cron"]').hidden = mode !== "cron";
+    if (mode === "simple") onSimpleChange();  // adopt the simple value
+  }
+
+  // Parse a cron back into the Simple controls. Returns true if it fit a pattern.
+  function parseDow(f) {
+    if (f === "*" || f === "?") return [];
+    var out = [];
+    var ok = f.split(",").every(function (tok) {
+      var mr = tok.match(/^(\d+)-(\d+)$/);
+      if (mr) { for (var i = +mr[1]; i <= +mr[2]; i++) out.push(i % 7); return true; }
+      if (/^\d+$/.test(tok)) { out.push((+tok) % 7); return true; }
+      return false;
+    });
+    return ok ? out : null;
+  }
+  function setDays(days) {
+    root.querySelectorAll(".dchip").forEach(function (b) { b.classList.toggle("on", days.indexOf(+b.getAttribute("data-d")) !== -1); });
+  }
+  function setHours(hrs) {
+    root.querySelectorAll(".hchip").forEach(function (b) { b.classList.toggle("on", hrs.indexOf(+b.getAttribute("data-h")) !== -1); });
+  }
+  function setVal(sel, v) { var el = $(sel); if (el) el.value = v; }
+  function inOpts(sel, v) { var el = $(sel); return el && Array.prototype.some.call(el.options, function (o) { return +o.value === +v; }); }
+  function parse(cron) {
+    var p = cron.trim().split(/\s+/);
+    if (p.length !== 5) return false;
+    var mi = p[0], h = p[1], dom = p[2], mon = p[3], dow = p[4];
+    var sm = mi.match(/^\*\/(\d+)$/);
+    if (sm && h === "*" && dom === "*" && mon === "*" && dow === "*" && inOpts("[data-sched-nmin]", sm[1])) {
+      freq.value = "minutes"; setVal("[data-sched-nmin]", sm[1]); return true;
+    }
+    var sh = h.match(/^\*\/(\d+)$/);
+    if (/^\d+$/.test(mi) && (sh || h === "*") && dom === "*" && mon === "*" && dow === "*") {
+      var n = sh ? sh[1] : "1";
+      if (inOpts("[data-sched-nhour]", n)) { freq.value = "hourly"; setVal("[data-sched-nhour]", n); setVal("[data-sched-hmin]", mi); return true; }
+    }
+    if (mon === "*" && dom === "*" && /^\d+$/.test(mi)) {
+      var days = parseDow(dow);
+      if (days !== null) {
+        if (/^\d+$/.test(h)) {  // single hour -> Daily
+          freq.value = "daily"; setVal("[data-sched-time]", ("0" + h).slice(-2) + ":" + ("0" + mi).slice(-2)); setDays(days); return true;
+        }
+        if (/^\d+(,\d+)+$/.test(h)) {  // hour list -> Specific hours
+          freq.value = "hours"; setVal("[data-sched-hrmin]", mi);
+          setHours(h.split(",").map(Number)); setDays(days); return true;
+        }
+      }
+    }
+    if (/^\d+$/.test(mi) && /^\d+$/.test(h) && /^\d+$/.test(dom) && mon === "*" && dow === "*") {
+      freq.value = "monthly"; setVal("[data-sched-time]", ("0" + h).slice(-2) + ":" + ("0" + mi).slice(-2)); setVal("[data-sched-dom]", dom); return true;
+    }
+    return false;
+  }
+
+  function applyInherit() {
+    var on = inherit.checked;
+    body.classList.toggle("sched-off", on);
+    body.setAttribute("aria-disabled", on ? "true" : "false");
+    // A disabled field isn't submitted, so inherit = clear the host override.
+    cronInput.disabled = on;
+    if (!on && !cronInput.value.trim()) cronInput.value = compose();
+    preview.hidden = on;
+  }
+
+  // --- wiring ---
+  root.querySelectorAll("[data-sched-mode]").forEach(function (b) {
+    b.addEventListener("click", function () { setMode(b.getAttribute("data-sched-mode")); });
+  });
+  freq.addEventListener("change", onFreqChange);
+  $('[data-sched-panel="simple"]').addEventListener("change", function (e) { if (e.target !== freq) onSimpleChange(); });
+  $('[data-sched-panel="simple"]').addEventListener("input", function (e) { if (e.target.matches("input")) onSimpleChange(); });
+  root.querySelectorAll(".dchip, .hchip").forEach(function (b) {
+    b.addEventListener("click", function () { b.classList.toggle("on"); onSimpleChange(); });
+  });
+  root.querySelectorAll("[data-sched-quick]").forEach(function (a) {
+    a.addEventListener("click", function (e) {
+      e.preventDefault();
+      var q = a.getAttribute("data-sched-quick");
+      setDays(q === "weekdays" ? [1, 2, 3, 4, 5] : q === "weekend" ? [0, 6] : [0, 1, 2, 3, 4, 5, 6]);
+      onSimpleChange();
+    });
+  });
+  cronInput.addEventListener("input", refreshPreview);
+  if (inherit) inherit.addEventListener("change", function () { applyInherit(); refreshPreview(); });
+
+  // --- init ---
+  var seeded = cronInput.value.trim();
+  if (seeded && parse(seeded)) { setMode("simple"); }       // round-trips to Simple
+  else if (seeded) { showRows(); setMode("cron"); }          // custom -> Cron tab
+  else { showRows(); }                                       // inherit / new -> defaults
+  if (inherit) applyInherit();
+  showRows();
+  refreshPreview();
+}
+
 document.addEventListener("DOMContentLoaded", function () {
   var sel = document.querySelector("[data-auth-select]");
   if (sel) { sel.addEventListener("change", syncAuthField); syncAuthField(); }
@@ -222,6 +416,7 @@ document.addEventListener("DOMContentLoaded", function () {
   wireTheme();
   wireFleetPulse();
   wireOrgGroup();
+  wireSchedule();
 });
 // re-wire copy buttons swapped in by htmx
 document.body.addEventListener("htmx:afterSwap", wireCopy);

@@ -1,0 +1,8 @@
+{% if not cron %}
+<span class="muted">Choose a schedule to see when it runs.</span>
+{% elif valid %}
+<span class="sched-next-lab">Next runs</span>
+<span class="sched-next">{% for r in runs %}<b>{{ r|localtime('%a %d %b · %H:%M') }}</b>{% if not loop.last %}<span class="sep">·</span>{% endif %}{% endfor %}</span>
+{% else %}
+<span class="sched-bad">Not a valid schedule.</span>
+{% endif %}

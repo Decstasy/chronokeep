@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import UTC
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -136,12 +137,19 @@ def _apply_form(source: Source, form: dict, *, is_global_admin: bool) -> None:
     else:
         source.clear_override("one_file_system")
     _set_inherited(source, "retention", max(1, int(form.get("retention") or 7)))
-    cron = (form.get("schedule_cron") or "0 2 * * *").strip()
-    if not is_valid_cron(cron):
+    # schedule_cron is a tri-state like one_file_system: an empty/absent field means
+    # "inherit" (the builder disables the input when its Inherit box is ticked), while
+    # an explicit value must pin even when it equals the default — otherwise a host in
+    # a group scheduled 03:00 couldn't be set back to the default 02:00.
+    cron = (form.get("schedule_cron") or "").strip()
+    if not cron:
+        source.clear_override("schedule_cron")
+    elif not is_valid_cron(cron):
         raise ValueError(
             f"{cron!r} is not a valid 5-field cron expression (minute hour day month weekday)."
         )
-    _set_inherited(source, "schedule_cron", cron)
+    else:
+        source.set_override("schedule_cron", cron)
     _set_inherited(source, "bandwidth_limit_kbps", bw)
     _set_inherited(source, "timeout_seconds", int(form.get("timeout_seconds") or 21600))
     # Privileged (code-exec / transport) keys: only a global admin may change them.
@@ -181,6 +189,25 @@ def _form_context(db: Session, user, source) -> dict:
         inherited = resolve({}, global_overrides=_global_layer())
         raw = {}
     return {"orgs": orgs, "groups": groups, "inherited": inherited, "raw": raw}
+
+
+@router.get("/schedule/preview", response_class=HTMLResponse)
+def schedule_preview(request: Request, cron: str = "", user=Depends(require_user)):
+    """Live feedback for the schedule builder: the next few local run times for a
+    cron expression, or a clear 'invalid' note. No DB access; the authoritative
+    firing times come from croniter so the preview can't drift from the scheduler."""
+    from datetime import datetime
+
+    from ...schedule import is_valid_cron, upcoming
+
+    cron = (cron or "").strip()
+    valid = bool(cron) and is_valid_cron(cron)
+    runs = upcoming(cron, datetime.now(UTC), 3) if valid else []
+    return templates.TemplateResponse(
+        request,
+        "partials/schedule_preview.html",
+        {"request": request, "cron": cron, "valid": valid, "runs": runs},
+    )
 
 
 def _form_error(request: Request, user, source, db: Session, message: str) -> HTMLResponse:

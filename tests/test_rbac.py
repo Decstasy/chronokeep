@@ -184,6 +184,71 @@ def test_invalid_cron_is_rejected_not_silently_saved(world):
     assert r.status_code == 302
 
 
+def test_schedule_preview_shows_next_runs_or_flags_invalid(world):
+    c = _login("a_admin")
+    ok = c.get("/schedule/preview", params={"cron": "0 2 * * 1-5"})
+    assert ok.status_code == 200
+    assert "Next runs" in ok.text
+    assert "Not a valid schedule" not in ok.text
+
+    bad = c.get("/schedule/preview", params={"cron": "1 40 * * *"})
+    assert bad.status_code == 200
+    assert "Not a valid schedule" in bad.text
+
+    empty = c.get("/schedule/preview", params={"cron": ""})
+    assert empty.status_code == 200
+    assert "Next runs" not in empty.text
+
+
+def test_schedule_omitted_inherits_rather_than_pinning(world):
+    # The builder disables the cron input when "Inherit" is ticked, so the field is
+    # absent from the POST. That must clear the host override (inherit), not error.
+    from chronokeep.db import session_scope
+
+    c = _login("a_admin")
+    r = c.post(
+        "/sources",
+        data={
+            "name": "inh",
+            "ssh_host": "n.internal",
+            "organization_id": str(world["org_a"]),
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 302
+    with session_scope() as db:
+        s = db.query(Source).filter_by(slug="inh").one()
+        assert "schedule_cron" not in (s.settings_json or {})
+
+
+def test_explicit_default_schedule_pins_over_a_group_override(world):
+    # A host in a group scheduled 03:00 must be settable back to the default 02:00:
+    # an explicit value has to pin even when it equals DEFAULTS, or it silently inherits.
+    from chronokeep.db import session_scope
+
+    with session_scope() as db:
+        g = db.query(Group).filter_by(slug="ga").one()
+        g.settings_json = {**(g.settings_json or {}), "schedule_cron": "0 3 * * *"}
+        gid = g.id
+
+    c = _login("a_admin")
+    r = c.post(
+        "/sources",
+        data={
+            "name": "pin",
+            "ssh_host": "n.internal",
+            "organization_id": str(world["org_a"]),
+            "group_id": str(gid),
+            "schedule_cron": "0 2 * * *",  # equals the default, but chosen explicitly
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 302
+    with session_scope() as db:
+        s = db.query(Source).filter_by(slug="pin").one()
+        assert s.settings_json.get("schedule_cron") == "0 2 * * *"
+
+
 # --- restore destination restriction ------------------------------------------
 
 

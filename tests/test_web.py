@@ -228,7 +228,8 @@ def test_blank_ssh_options_in_form_inherits_the_global_value(client):
     base = {
         "name": "Edge", "enabled": "on", "ssh_host": "edge.test",
         "ssh_port": "22", "ssh_user": "backup", "auth_method": "key",
-        "include_paths": "/etc", "retention": "7", "schedule_cron": "0 2 * * *",
+        "include_paths": "/etc", "retention": "7",
+        # schedule_cron omitted: an absent field must inherit, not freeze a default
         "extra_ssh_options": "",  # blank -> should inherit, not override with None
     }
     r = client.post("/sources", data=base, follow_redirects=False)
