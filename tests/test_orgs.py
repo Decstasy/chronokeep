@@ -44,6 +44,20 @@ def test_create_org_and_nested_groups(client):
         db.close()
 
 
+def test_group_override_rejects_option_injection_ssh_user(client):
+    """ssh_user is inheritable, so the group override form is another way it could
+    reach an rsync argv — it must be rejected with a 400, not stored."""
+    _bootstrap_admin(client)
+    oid = _create_org(client, "Acme")
+    gid = _create_group(client, oid, "Servers")
+    r = client.post(
+        f"/groups/{gid}",
+        data={"name": "Servers", "ssh_user": "-oProxyCommand=touch /tmp/x"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 400
+
+
 def test_org_and_group_overrides_resolve_most_specific(client):
     _bootstrap_admin(client)
     oid = _create_org(client, "Acme")

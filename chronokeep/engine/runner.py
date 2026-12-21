@@ -208,7 +208,17 @@ def build_rsync_command(
         argv += ["--exclude", pat]
     argv += list(source.extra_rsync_args or [])
 
-    remote = f"{source.ssh_user}@{source.ssh_host}"
+    # Validate the *effective* identity at this sink: ssh_user is inheritable
+    # and a source may predate the save-time checks, so a bad value could still
+    # reach here. Fail the run (caught upstream) rather than build a bad argv.
+    remote_user = ssh.validate_ssh_user(source.ssh_user)
+    remote_host = ssh.validate_ssh_host(source.ssh_host)
+
+    # End option parsing: everything below is an operand (remote sources + the
+    # local target), so a host or path beginning with '-' can't be read as an
+    # rsync option.
+    argv.append("--")
+    remote = f"{remote_user}@{remote_host}"
     for path in source.include_paths or []:
         argv.append(f"{remote}:{path}")
     argv.append(str(target) + "/")

@@ -13,10 +13,17 @@ from . import ssh
 
 
 def snapshot_root(source: Source, snapshot: str) -> Path:
-    root = (get_settings().storage_dir / source.dest_subdir / snapshot).resolve()
-    storage = get_settings().storage_dir.resolve()
-    if storage not in root.parents and root != storage:
-        raise ValueError("snapshot path escapes storage root")
+    # A snapshot is a single directory name directly under the source's *own*
+    # storage dir. Checking only against the storage root would let
+    # ``snapshot="../<other-source>/<snap>"`` resolve into another tenant's tree,
+    # so anchor on the source's own directory and forbid path separators.
+    source_root = (get_settings().storage_dir / source.dest_subdir).resolve()
+    name = (snapshot or "").strip()
+    if not name or name in (".", "..") or "/" in name or "\\" in name:
+        raise ValueError("invalid snapshot name")
+    root = (source_root / name).resolve()
+    if source_root not in root.parents and root != source_root:
+        raise ValueError("snapshot path escapes snapshot root")
     return root
 
 
@@ -88,6 +95,9 @@ def build_restore_argv(
         argv += ["-n", "-v"]
     if delete:
         argv.append("--delete")
+    # End option parsing so a dest like ``-oProxyCommand=…`` can't be read as an
+    # rsync option. dest_user/host/path are also validated in restore_to_host.
+    argv.append("--")
     src_arg = str(src) + "/" if src.is_dir() else str(src)
     argv.append(src_arg)
     argv.append(dest)
@@ -107,6 +117,12 @@ def restore_to_host(
     dry_run: bool = False,
 ) -> subprocess.CompletedProcess:
     """rsync a snapshot subtree back to a (possibly different) host."""
+    # Validate the operator-supplied destination before it reaches the argv: a
+    # value beginning with '-' would otherwise be read as an rsync/ssh option.
+    dest_host = ssh.validate_ssh_host(dest_host)
+    dest_user = ssh.validate_ssh_user(dest_user)
+    dest_path = ssh.validate_remote_path(dest_path)
+
     base = snapshot_root(source, snapshot)
     src = (base / subpath.lstrip("/")).resolve()
     if base not in src.parents and src != base:

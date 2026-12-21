@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from chronokeep.config import get_settings
-from chronokeep.engine import restore
+from chronokeep.engine import restore, ssh
 from chronokeep.engine.rotation import COMPLETE_MARKER
 from chronokeep.models import AuthMethod, Source
 
@@ -121,3 +121,79 @@ def test_restore_allows_delete_to_real_dir():
 
 def test_restore_allows_nondelete_to_root():
     restore._guard_destination("/", delete=False)  # no raise — nothing is removed
+
+
+# --- Argument-injection hardening (CodeQL py/command-line-injection #15) ----
+
+
+def test_snapshot_root_blocks_cross_tenant_traversal(populated):
+    """A source must not be able to reach another source's snapshots by naming a
+    snapshot like '../<other-subdir>/<snap>'."""
+    source, _ = populated  # source.dest_subdir == "acme"
+    storage = get_settings().storage_dir
+    (storage / "beta" / "2026-02-02T000000" / "etc").mkdir(parents=True)
+    with pytest.raises(ValueError):
+        restore.snapshot_root(source, "../beta/2026-02-02T000000")
+
+
+def test_snapshot_root_rejects_separators_and_dotdot(populated):
+    source, _ = populated
+    for bad in ("", ".", "..", "a/b", "a\\b", "../x"):
+        with pytest.raises(ValueError):
+            restore.snapshot_root(source, bad)
+
+
+@pytest.mark.parametrize("bad", ["-oProxyCommand=sh", "-e", "a host", "ho;st", "", "-", "a/b", "u@h"])
+def test_validate_ssh_host_rejects_unsafe(bad):
+    with pytest.raises(ValueError):
+        ssh.validate_ssh_host(bad)
+
+
+def test_validate_ssh_host_accepts_normal():
+    assert ssh.validate_ssh_host("  web01.acme.internal ") == "web01.acme.internal"
+    assert ssh.validate_ssh_host("10.0.0.5") == "10.0.0.5"
+    assert ssh.validate_ssh_host("[2001:db8::1]") == "[2001:db8::1]"
+
+
+@pytest.mark.parametrize("bad", ["-oProxyCommand=x", "ro ot", "", "-x", "a@b", "a/b"])
+def test_validate_ssh_user_rejects_unsafe(bad):
+    with pytest.raises(ValueError):
+        ssh.validate_ssh_user(bad)
+
+
+def test_validate_ssh_user_accepts_normal():
+    assert ssh.validate_ssh_user(" backup ") == "backup"
+
+
+@pytest.mark.parametrize("bad", ["", "   ", "-rsh", "/etc\npwn", "/a\rb"])
+def test_validate_remote_path_rejects_unsafe(bad):
+    with pytest.raises(ValueError):
+        ssh.validate_remote_path(bad)
+
+
+def test_validate_remote_path_accepts_normal():
+    assert ssh.validate_remote_path(" /restore/target ") == "/restore/target"
+
+
+def test_restore_to_host_rejects_option_injection(populated):
+    """The operator-controlled destination (dest_user/dest_path are free even for
+    non-admin operators) must never reach the rsync argv as an option."""
+    source, snap = populated
+    for host, user, path in (
+        ("-oProxyCommand=touch /tmp/pwn", "backup", "/restore"),  # admin cross-host
+        ("h", "-oProxyCommand=x", "/restore"),  # operator: free user field
+        ("h", "backup", "-x"),  # operator: free path field
+    ):
+        with pytest.raises(ValueError):
+            restore.restore_to_host(source, snap, "", host, user, path)
+
+
+def test_build_restore_argv_ends_options_before_operands(tmp_path):
+    d = tmp_path / "etc"
+    d.mkdir()
+    argv = restore.build_restore_argv(d, "u@h:/dst", "ssh", delete=True, dry_run=True)
+    assert "--" in argv
+    i = argv.index("--")
+    assert i == len(argv) - 3  # only src + dest follow the marker
+    assert argv[i + 1] == str(d) + "/"
+    assert argv[i + 2] == "u@h:/dst"

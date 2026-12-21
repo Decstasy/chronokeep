@@ -46,6 +46,17 @@ def _ssh_options(v: object) -> str:
     return s
 
 
+def _ssh_user(v: object) -> str:
+    # ssh_user is inheritable, so it can be set via org/group overrides too — not
+    # only the source form. It lands in an rsync "user@host" spec and is handed to
+    # ssh, so validate it here (the single coerce every level flows through) to
+    # keep an option-injection value like "-oProxyCommand=…" out of the argv.
+    from .engine.ssh import validate_ssh_user
+
+    s = str(v).strip() or "root"
+    return validate_ssh_user(s)
+
+
 def _str_list(v: object) -> list[str]:
     if not isinstance(v, list):
         raise ValueError("expected a list")
@@ -84,7 +95,7 @@ def _opt_str(v: object) -> str | None:
 
 KEYS: tuple[SettingKey, ...] = (
     SettingKey("ssh_port", "int", 22, coerce=_port),
-    SettingKey("ssh_user", "str", "root", coerce=lambda v: str(v).strip() or "root"),
+    SettingKey("ssh_user", "str", "root", coerce=_ssh_user),
     SettingKey("retention", "int", 7, coerce=_pos_int),
     SettingKey("schedule_cron", "str", "0 2 * * *", coerce=_cron),
     SettingKey("include_paths", "list", [], coerce=_str_list),

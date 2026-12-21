@@ -9,6 +9,7 @@ installs on the remote host.
 from __future__ import annotations
 
 import os
+import re
 import shlex
 import subprocess
 import tempfile
@@ -21,6 +22,56 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from .. import crypto
 from ..config import get_settings
 from ..models import AuthMethod
+
+# --- Remote-identity validation --------------------------------------------
+#
+# ssh_user/ssh_host (and a restore's destination) are interpolated into an rsync
+# spec like ``user@host:/path`` and, through ``-e ssh``, handed to the ssh child
+# as arguments. A value that begins with ``-`` (e.g. ``-oProxyCommand=…``) would
+# be parsed as an option and run an arbitrary command on the Chronokeep host.
+# Validate at every entry point — source save and restore — so such a value
+# never reaches the argv. The rsync builders additionally insert a ``--``
+# end-of-options marker as a structural second layer.
+_USER_RE = re.compile(r"\A(?!-)[A-Za-z0-9._-]+\Z")
+_HOST_RE = re.compile(r"\A(?!-)[A-Za-z0-9._-]+\Z")
+_HOST_IPV6_RE = re.compile(r"\A\[[0-9A-Fa-f:]+\]\Z")
+
+
+def validate_ssh_user(user: str) -> str:
+    """Return a stripped, safe SSH login name, or raise ``ValueError``."""
+    u = (user or "").strip()
+    if not _USER_RE.match(u):
+        raise ValueError(
+            f"Invalid SSH user {user!r}: use letters, digits, dot, dash or "
+            "underscore, and don't start with '-'."
+        )
+    return u
+
+
+def validate_ssh_host(host: str) -> str:
+    """Return a stripped, safe hostname/IP, or raise ``ValueError``."""
+    h = (host or "").strip()
+    if not (_HOST_RE.match(h) or _HOST_IPV6_RE.match(h)):
+        raise ValueError(
+            f"Invalid SSH host {host!r}: use a hostname or IP address (letters, "
+            "digits, dot, dash; bracketed for IPv6) that doesn't start with '-'."
+        )
+    return h
+
+
+def validate_remote_path(path: str) -> str:
+    """Return a stripped destination path, or raise ``ValueError``.
+
+    Rejects the empty string, a leading ``-`` (rsync would read it as an option)
+    and control characters.
+    """
+    p = (path or "").strip()
+    if not p or p.startswith("-") or any(c in p for c in "\n\r\0"):
+        raise ValueError(
+            f"Invalid destination path {path!r}: must not be empty, begin with "
+            "'-', or contain control characters."
+        )
+    return p
 
 
 def generate_keypair(comment: str = "chronokeep") -> tuple[str, str]:

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from chronokeep.engine.runner import build_rsync_command
 from chronokeep.models import AuthMethod, Source
 
@@ -69,3 +71,28 @@ def test_link_dest_and_tuning_flags(tmp_path):
 def test_transport_is_passed_through_verbatim(tmp_path):
     argv = build_rsync_command(_source(), tmp_path / "snap", None, "ssh -p 2200 -i /tmp/k")
     assert argv[argv.index("-e") + 1] == "ssh -p 2200 -i /tmp/k"
+
+
+def test_end_of_options_marker_precedes_operands(tmp_path):
+    """A '--' sits after every option (including the extra_rsync_args escape
+    hatch) and before the remote source specs + local target, so a host or path
+    beginning with '-' can't be read as an rsync option."""
+    argv = build_rsync_command(
+        _source(extra_rsync_args=["--acls"]), tmp_path / "snap", None, TRANSPORT
+    )
+    assert "--" in argv
+    i = argv.index("--")
+    assert argv.index("--acls") < i  # options stay before the marker
+    assert i < argv.index("backup@host.example.com:/etc")  # remote specs after
+    assert argv[-1] == str(tmp_path / "snap") + "/"  # local target still last
+
+
+@pytest.mark.parametrize(
+    "bad", [{"ssh_user": "-oProxyCommand=touch /tmp/x"}, {"ssh_host": "-x"}, {"ssh_user": "ro ot"}]
+)
+def test_build_rsync_command_rejects_option_injection(tmp_path, bad):
+    """The backup sink validates the *effective* identity, so an inherited or
+    legacy ssh_user/ssh_host that could be read as an option fails the run
+    instead of reaching the argv."""
+    with pytest.raises(ValueError):
+        build_rsync_command(_source(**bad), tmp_path / "snap", None, TRANSPORT)

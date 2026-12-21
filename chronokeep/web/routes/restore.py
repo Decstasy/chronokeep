@@ -29,7 +29,12 @@ def restore_browse(
     root = get_settings().storage_dir / source.dest_subdir
     snapshots = rotation.list_snapshots(root)
     snapshot = snapshot or (snapshots[0] if snapshots else None)
-    entries = restore_engine.browse(source, snapshot, path) if snapshot else []
+    try:
+        entries = restore_engine.browse(source, snapshot, path) if snapshot else []
+    except ValueError as exc:
+        # A tampered or stale snapshot/path query (traversal, bad name) — fail
+        # closed with a clean 400 rather than a 500.
+        raise HTTPException(status_code=400, detail=f"Invalid snapshot or path: {exc}") from exc
     parent = path.rsplit("/", 1)[0] if "/" in path else ""
     return templates.TemplateResponse(
         request,

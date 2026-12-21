@@ -142,6 +142,84 @@ def test_regenerate_key_is_reversible(client):
     assert k3 == k1  # back to the original key
 
 
+def test_source_save_rejects_option_injection_host(client):
+    """A host like '-oProxyCommand=…' would be read as an ssh option on every
+    backup run — the save path must reject it (CodeQL py/command-line-injection)."""
+    client.post(
+        "/setup",
+        data={"username": "admin", "password": "sup3rsecret!", "password2": "sup3rsecret!"},
+        follow_redirects=False,
+    )
+    base = {
+        "name": "Evil", "ssh_host": "-oProxyCommand=touch /tmp/pwn", "ssh_port": "22",
+        "ssh_user": "backup", "auth_method": "key", "include_paths": "/etc",
+        "retention": "3", "schedule_cron": "0 2 * * *",
+    }
+    r = client.post("/sources", data=base, follow_redirects=False)
+    # The form is re-rendered with the error (HTTP 400), not redirected to a new source.
+    assert r.status_code == 400
+    assert "Invalid SSH host" in r.text
+    assert "location" not in {k.lower() for k in r.headers}
+
+
+def test_test_ssh_route_rejects_legacy_bad_identity(client, db_session):
+    """Even if a source predates the save-time checks (bad value written straight
+    to the DB), the Test SSH route must refuse it instead of handing '-o…' to
+    ssh — and return a result, not a 500."""
+    import re
+
+    from chronokeep.models import Source
+
+    client.post(
+        "/setup",
+        data={"username": "admin", "password": "sup3rsecret!", "password2": "sup3rsecret!"},
+        follow_redirects=False,
+    )
+    base = {
+        "name": "Acme", "ssh_host": "h.test", "ssh_port": "22", "ssh_user": "backup",
+        "auth_method": "key", "include_paths": "/etc", "retention": "3",
+        "schedule_cron": "0 2 * * *",
+    }
+    r = client.post("/sources", data=base, follow_redirects=False)
+    sid = int(re.search(r"/sources/(\d+)", r.headers["location"]).group(1))
+
+    src = db_session.get(Source, sid)
+    src.set_override("ssh_user", "-oProxyCommand=touch /tmp/x")  # bypasses form validation
+    db_session.commit()
+
+    r = client.post(f"/sources/{sid}/test")
+    assert r.status_code == 200
+    assert "Invalid SSH user" in r.text
+
+
+def test_restore_browse_rejects_crafted_snapshot_and_path(client):
+    """A tampered ?snapshot= / ?path= must fail closed with a 400, not a 500."""
+    import re
+
+    client.post(
+        "/setup",
+        data={"username": "admin", "password": "sup3rsecret!", "password2": "sup3rsecret!"},
+        follow_redirects=False,
+    )
+    base = {
+        "name": "Acme", "ssh_host": "h.test", "ssh_port": "22", "ssh_user": "backup",
+        "auth_method": "key", "include_paths": "/etc", "retention": "3",
+        "schedule_cron": "0 2 * * *",
+    }
+    r = client.post("/sources", data=base, follow_redirects=False)
+    sid = int(re.search(r"/sources/(\d+)", r.headers["location"]).group(1))
+
+    # cross-tenant-style snapshot name (path separators)
+    assert client.get(f"/sources/{sid}/restore", params={"snapshot": "../../etc"}).status_code == 400
+    # subpath traversal under an otherwise single-component snapshot name
+    assert (
+        client.get(
+            f"/sources/{sid}/restore", params={"snapshot": "snap", "path": "../../etc"}
+        ).status_code
+        == 400
+    )
+
+
 def test_login_with_bad_credentials(client):
     client.post(
         "/setup",

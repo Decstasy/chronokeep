@@ -132,3 +132,15 @@ def test_validate_rejects_unbalanced_ssh_options():
 def test_bandwidth_zero_means_unlimited_none():
     out = validate_overrides({"bandwidth_limit_kbps": 0}, is_global_admin=False)
     assert out["bandwidth_limit_kbps"] is None
+
+
+@pytest.mark.parametrize("bad", ["-oProxyCommand=sh", "-x", "ro ot", "a@b", "a/b"])
+def test_validate_rejects_option_injection_ssh_user(bad):
+    # ssh_user is inheritable (non-privileged), so an org/group admin could set it
+    # via overrides; it must still be rejected before it can reach an rsync argv.
+    with pytest.raises(ValueError):
+        validate_overrides({"ssh_user": bad}, is_global_admin=True)
+
+
+def test_validate_accepts_normal_ssh_user():
+    assert validate_overrides({"ssh_user": " backup "}, is_global_admin=False)["ssh_user"] == "backup"

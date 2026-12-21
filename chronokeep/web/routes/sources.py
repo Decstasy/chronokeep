@@ -118,12 +118,12 @@ def _apply_form(source: Source, form: dict, *, is_global_admin: bool) -> None:
     elif not source.dest_subdir:
         source.dest_subdir = source.slug
     source.enabled = form.get("enabled") == "on"
-    source.ssh_host = form["ssh_host"].strip()
+    source.ssh_host = ssh.validate_ssh_host(form["ssh_host"])
     source.auth_method = AuthMethod(form.get("auth_method") or "key")
     _apply_auth(source, source.auth_method, form)
     bw = int(form["bandwidth_limit_kbps"]) if form.get("bandwidth_limit_kbps") else None
     _set_inherited(source, "ssh_port", int(form.get("ssh_port") or 22))
-    _set_inherited(source, "ssh_user", (form.get("ssh_user") or "root").strip())
+    _set_inherited(source, "ssh_user", ssh.validate_ssh_user(form.get("ssh_user") or "root"))
     _set_inherited(source, "include_paths", _lines(form.get("include_paths", "")))
     _set_inherited(source, "exclude_patterns", _lines(form.get("exclude_patterns", "")))
     # one_file_system is a genuine tri-state (inherit / on / off): an explicit
@@ -425,14 +425,26 @@ def test_source(
 
     from ... import appsettings
 
-    pinned = ssh.pin_host_key(source.ssh_host, source.ssh_port)
+    # Validate the effective identity before it reaches ssh-keyscan / ssh: an
+    # inherited or legacy value beginning with '-' would be read as an option.
+    try:
+        host = ssh.validate_ssh_host(source.ssh_host)
+        login = ssh.validate_ssh_user(source.ssh_user)
+    except ValueError as exc:
+        return templates.TemplateResponse(
+            request,
+            "_test_result.html",
+            {"request": request, "ok": False, "pinned": False, "detail": str(exc)},
+        )
+
+    pinned = ssh.pin_host_key(host, source.ssh_port)
     transport = ssh.build_transport(
         source.auth_method,
         source.secret_enc,
         source.ssh_port,
         appsettings.effective_ssh_options(source),
     )
-    cmd = [*transport.argv(), f"{source.ssh_user}@{source.ssh_host}", "echo", "chronokeep-ok"]
+    cmd = [*transport.argv(), f"{login}@{host}", "echo", "chronokeep-ok"]
     if transport.password:
         cmd = ["sshpass", "-e", *cmd]
     env = dict(os.environ)
