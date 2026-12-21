@@ -163,7 +163,7 @@ last = {
 }
 
 
-def row(s, lr, nxt, snaps, state, label, running):
+def row(s, lr, nxt, snaps, state, label, running, org_id=1, group_ids=""):
     return {
         "source": s,
         "last": lr,
@@ -177,13 +177,15 @@ def row(s, lr, nxt, snaps, state, label, running):
         "used": (lr.total_bytes if lr else None),
         "ok_ts": now,
         "ok_epoch": int(now.timestamp()),
+        "org_id": org_id,
+        "group_ids": group_ids,
     }
 
 
 rows = [
     row(srcs[0], last[1], now + timedelta(hours=14), 7, "healthy", "healthy", False),
-    row(srcs[1], last[2], now + timedelta(hours=4), 11, "running", "running", True),
-    row(srcs[2], last[3], None, 30, "failed", "failed", False),
+    row(srcs[1], last[2], now + timedelta(hours=4), 11, "running", "running", True, group_ids="5"),
+    row(srcs[2], last[3], None, 30, "failed", "failed", False, org_id=2),
 ]
 recent = [
     last[2],
@@ -272,6 +274,8 @@ pages = {
         fleet_sum={"healthy": 1, "running": 1, "overdue": 0, "failed": 1,
                    "aborted": 0, "pending": 0, "disabled": 0},
         fleet_states=("failed", "overdue", "aborted", "running", "pending", "healthy", "disabled"),
+        fleet_orgs=[NS(id=1, name="Acme"), NS(id=2, name="Beta")],
+        fleet_groups=[(NS(id=5, name="Databases", org_id=1), 0), (NS(id=7, name="Analytics", org_id=1), 1)],
         total_used=5_800_000_000,
         disk={"free": 812_000_000_000, "total": 1_000_000_000_000},
     ),

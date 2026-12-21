@@ -80,7 +80,19 @@ function wireFleet() {
     var p = params();
     var sort = p.get("sort") || "name";
     var dir = p.get("dir") || defaultDir[sort] || "asc";
-    return { q: (p.get("q") || "").toLowerCase(), state: p.get("state") || "", sort: sort, dir: dir };
+    return {
+      q: (p.get("q") || "").toLowerCase(), state: p.get("state") || "",
+      org: p.get("org") || "", group: p.get("group") || "",
+      sort: sort, dir: dir,
+    };
+  }
+  // A row matches a group filter when the selected group id is anywhere in its
+  // group chain (self + ancestors), so a parent group also matches nested hosts.
+  function matchGroup(r, g) {
+    if (!g) return true;
+    var gs = r.getAttribute("data-groups") || "";
+    if (g === "none") return gs === "";
+    return (" " + gs + " ").indexOf(" " + g + " ") !== -1;
   }
   function setParam(k, v) {
     var p = params();
@@ -104,7 +116,10 @@ function wireFleet() {
     var shown = 0;
     rows.forEach(function (r) {
       var hay = (r.getAttribute("data-name") + " " + r.getAttribute("data-host")).toLowerCase();
-      var ok = (!st.q || hay.indexOf(st.q) !== -1) && (!st.state || r.getAttribute("data-state") === st.state);
+      var ok = (!st.q || hay.indexOf(st.q) !== -1)
+        && (!st.state || r.getAttribute("data-state") === st.state)
+        && (!st.org || r.getAttribute("data-org") === st.org)
+        && matchGroup(r, st.group);
       r.hidden = !ok;
       if (ok) shown++;
     });
@@ -152,6 +167,30 @@ function wireFleet() {
       apply();
     });
   });
+
+  // Org / group dropdowns. Picking an org narrows the group list to that org's
+  // groups (and clears a now-hidden group), mirroring the source form.
+  var orgSel = document.querySelector("[data-fleet-org]");
+  var groupSel = document.querySelector("[data-fleet-group]");
+  function scopeGroups() {
+    if (!groupSel) return;
+    var oid = orgSel ? orgSel.value : "";
+    Array.prototype.forEach.call(groupSel.options, function (opt) {
+      if (!opt.value || opt.value === "none") return;  // keep "All" / "Ungrouped"
+      var hide = oid && opt.getAttribute("data-org") !== oid;
+      opt.hidden = hide;
+      if (hide && opt.value === groupSel.value) { groupSel.value = ""; setParam("group", ""); }
+    });
+  }
+  if (orgSel) {
+    orgSel.value = current().org;
+    orgSel.addEventListener("change", function () { setParam("org", orgSel.value); scopeGroups(); apply(); });
+  }
+  if (groupSel) {
+    groupSel.value = current().group;
+    groupSel.addEventListener("change", function () { setParam("group", groupSel.value); apply(); });
+  }
+  scopeGroups();
   apply();
 }
 

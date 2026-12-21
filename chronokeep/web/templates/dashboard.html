@@ -36,6 +36,19 @@
 
 <div class="fleet-tools">
   <input type="search" data-fleet-search placeholder="Search name or host…" autocomplete="off" aria-label="Search sources">
+  {% if fleet_orgs|length > 1 %}
+  <select data-fleet-org class="fleet-filter" aria-label="Filter by organization">
+    <option value="">All organizations</option>
+    {% for o in fleet_orgs %}<option value="{{ o.id }}">{{ o.name }}</option>{% endfor %}
+  </select>
+  {% endif %}
+  {% if fleet_groups %}
+  <select data-fleet-group class="fleet-filter" aria-label="Filter by group">
+    <option value="">All groups</option>
+    <option value="none">Ungrouped</option>
+    {% for g, depth in fleet_groups %}<option value="{{ g.id }}" data-org="{{ g.org_id }}">{{ '— ' * depth }}{{ g.name }}</option>{% endfor %}
+  </select>
+  {% endif %}
   <div class="sorts">
     <span class="muted">sort</span>
     <a href="#" data-sort="name" class="sortbtn">name</a>
@@ -53,7 +66,9 @@
        data-host="{{ r.source.ssh_user }}@{{ r.source.ssh_host }}"
        data-state="{{ r.state }}"
        data-size="{{ r.used if r.used is not none else -1 }}"
-       data-ok="{{ r.ok_epoch }}">
+       data-ok="{{ r.ok_epoch }}"
+       data-org="{{ r.org_id }}"
+       data-groups="{{ r.group_ids }}">
     <div class="fleet-id">
       <span class="name">
         <span class="dot {{ m.state_class(r.state) }}{{ ' pulse' if r.running }}"></span>

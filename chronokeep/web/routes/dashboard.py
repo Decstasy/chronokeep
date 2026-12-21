@@ -14,7 +14,7 @@ from ... import schedule, scheduler
 from ...config import get_settings
 from ...db import get_db
 from ...engine import rotation, runner, ssh
-from ...models import BackupRun, Role, RunStatus, Source, role_at_least
+from ...models import BackupRun, Group, Organization, Role, RunStatus, Source, role_at_least
 from ..deps import (
     load_run,
     load_source,
@@ -68,6 +68,27 @@ def _progress_fragment(request: Request, run, poll_url: str):
 FLEET_STATES = ("failed", "overdue", "aborted", "running", "pending", "healthy", "disabled")
 
 
+def _group_forest(groups: list[Group]) -> list[tuple[Group, int]]:
+    """Flatten groups into (group, depth) in parent-before-child order, for the
+    fleet's group filter dropdown."""
+    by_parent: dict[int | None, list[Group]] = {}
+    for g in groups:
+        by_parent.setdefault(g.parent_id, []).append(g)
+    out: list[tuple[Group, int]] = []
+
+    def walk(parent_id: int | None, depth: int) -> None:
+        for g in sorted(by_parent.get(parent_id, []), key=lambda x: x.name.lower()):
+            out.append((g, depth))
+            walk(g.id, depth + 1)
+
+    walk(None, 0)
+    seen = {g.id for g, _ in out}
+    for g in groups:  # any group orphaned by a cycle still appears
+        if g.id not in seen:
+            out.append((g, 0))
+    return out
+
+
 @router.get("/", response_class=HTMLResponse)
 def dashboard(request: Request, user=Depends(require_user), db: Session = Depends(get_db)):
     visible = visible_org_ids(user)
@@ -75,6 +96,29 @@ def dashboard(request: Request, user=Depends(require_user), db: Session = Depend
     if visible is not None:
         src_q = src_q.where(Source.organization_id.in_(visible or {-1}))
     sources = db.execute(src_q).scalars().all()
+
+    # Orgs/groups the viewer can see, for the fleet filters. The org filter only
+    # shows when there's more than one. A row carries its org id and the id chain
+    # of its group (self + ancestors), so filtering by a parent group also keeps
+    # hosts nested in its children.
+    org_q = select(Organization).order_by(Organization.name)
+    grp_q = select(Group)
+    if visible is not None:
+        org_q = org_q.where(Organization.id.in_(visible or {-1}))
+        grp_q = grp_q.where(Group.org_id.in_(visible or {-1}))
+    orgs = db.execute(org_q).scalars().all()
+    groups = db.execute(grp_q).scalars().all()
+    grp_by_id = {g.id: g for g in groups}
+
+    def _group_chain(gid: int | None) -> str:
+        out: list[str] = []
+        seen: set[int] = set()
+        cur = grp_by_id.get(gid) if gid else None
+        while cur is not None and cur.id not in seen:
+            seen.add(cur.id)
+            out.append(str(cur.id))
+            cur = grp_by_id.get(cur.parent_id)
+        return " ".join(out)
 
     # Latest run per source in two queries (no N+1): the max id per source, then
     # fetch those rows. id is monotonic, so max(id) == most recent run.
@@ -123,6 +167,8 @@ def dashboard(request: Request, user=Depends(require_user), db: Session = Depend
                 "used": s.storage_bytes,
                 "ok_ts": ok_ts,
                 "ok_epoch": int(ok_ts.timestamp()) if ok_ts else 0,
+                "org_id": s.organization_id,
+                "group_ids": _group_chain(s.group_id),
             }
         )
         summary[state] += 1
@@ -151,6 +197,8 @@ def dashboard(request: Request, user=Depends(require_user), db: Session = Depend
             "recent": recent,
             "fleet_sum": summary,
             "fleet_states": FLEET_STATES,
+            "fleet_orgs": orgs,
+            "fleet_groups": _group_forest(groups),
             "total_used": total_used,
             "disk": disk,
             "active": "dashboard",

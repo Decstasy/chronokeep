@@ -256,6 +256,20 @@ def _ga_id():
         return db.query(Group).filter_by(slug="ga").one().id
 
 
+def test_fleet_group_filter_present_with_row_group_data(world):
+    c = _login("a_admin")
+    html = c.get("/").text
+    assert "data-fleet-group" in html  # the group dropdown
+    # host-a is in group ga, so its fleet row carries the group's id for filtering
+    assert f'data-groups="{_ga_id()}"' in html
+
+
+def test_fleet_org_filter_only_appears_with_more_than_one_visible_org(world):
+    # the super-admin sees both orgs -> org dropdown; a single-org admin -> none
+    assert "data-fleet-org" in _login("superadmin").get("/").text
+    assert "data-fleet-org" not in _login("a_admin").get("/").text
+
+
 def test_schedule_builder_renders_on_org_and_group_forms(world):
     c = _login("a_admin")
     g = c.get(f"/groups/{_ga_id()}").text
