@@ -180,7 +180,24 @@ chronokeep genkey                 # (re)generate the managed key, print pubkey
 chronokeep list                   # list sources
 chronokeep backup acme-web        # run one source now, in the foreground
 chronokeep create-admin alice 'S3cret...'   # scripted bootstrap
+chronokeep reset-password alice   # locked out? prompts for a new password
 ```
+
+### Locked out?
+
+Usernames are **case-sensitive** at login — if your account is `Decstasy`,
+`decstasy` won't match. If you've forgotten the password, reset it from the
+CLI (no UI needed). The username here is matched case-insensitively, and the
+password is prompted (never stored in shell history):
+
+```bash
+chronokeep reset-password Decstasy                 # prompts for the new password
+chronokeep reset-password Decstasy --activate      # also re-enable a disabled account
+# in Docker:
+docker compose exec chronokeep chronokeep reset-password Decstasy
+```
+
+LDAP users are rejected — their password lives in the directory.
 
 ---
 

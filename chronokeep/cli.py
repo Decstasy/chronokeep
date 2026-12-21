@@ -81,6 +81,80 @@ def create_admin(username: str, password: str):
     typer.echo(f"Admin '{username}' created.")
 
 
+@app.command("reset-password")
+def reset_password(
+    username: str,
+    password: str = typer.Option(
+        None, "--password", "-p", help="New password. Omit to be prompted (keeps it out of shell history)."
+    ),
+    activate: bool = typer.Option(
+        False, "--activate", help="Also re-enable the account if it was disabled."
+    ),
+    make_admin: bool = typer.Option(
+        False, "--make-admin", help="Also grant this user admin."
+    ),
+):
+    """Reset a local user's password (admin recovery, no UI needed).
+
+    Matches the username case-insensitively so you can recover even if you
+    forgot the exact capitalization. LDAP users are rejected — their password
+    lives in the directory.
+    """
+    from sqlalchemy import func, select
+
+    from .auth import security
+    from .db import init_db, session_scope
+    from .models import AuthSource, User
+
+    get_settings().ensure_dirs()
+    init_db()
+
+    if password is None:
+        password = typer.prompt("New password", hide_input=True, confirmation_prompt=True)
+    if not password:
+        typer.echo("Password must not be empty.", err=True)
+        raise typer.Exit(1)
+
+    with session_scope() as db:
+        matches = (
+            db.execute(select(User).where(func.lower(User.username) == username.lower()))
+            .scalars()
+            .all()
+        )
+        if not matches:
+            typer.echo(f"No user named '{username}'.", err=True)
+            raise typer.Exit(1)
+        if len(matches) > 1:
+            exact = [u for u in matches if u.username == username]
+            if len(exact) != 1:
+                names = ", ".join(sorted(u.username for u in matches))
+                typer.echo(
+                    f"Several users match '{username}' ({names}); re-run with the exact name.",
+                    err=True,
+                )
+                raise typer.Exit(1)
+            matches = exact
+        user = matches[0]
+        if user.auth_source != AuthSource.local:
+            typer.echo(
+                f"User '{user.username}' authenticates via {user.auth_source.value}; "
+                "its password is managed by that backend.",
+                err=True,
+            )
+            raise typer.Exit(1)
+        was_inactive = not user.is_active
+        user.password_hash = security.hash_password(password)
+        if activate:
+            user.is_active = True
+        if make_admin:
+            user.is_admin = True
+        resolved = user.username
+
+    typer.echo(f"Password reset for '{resolved}'. Log in with that exact username (case-sensitive).")
+    if was_inactive and not activate:
+        typer.echo("Note: this account is disabled — re-run with --activate to enable it.", err=True)
+
+
 @app.command()
 def backup(slug: str):
     """Run a backup for a source by slug, now, in the foreground."""
