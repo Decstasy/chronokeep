@@ -1,5 +1,5 @@
 # Chronokeep — common developer tasks. All Python work goes through uv.
-.PHONY: help install test lint fmt run preview clean docker
+.PHONY: help install test lint fmt run reset-password preview clean docker
 
 help:  ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
@@ -27,6 +27,9 @@ fmt:  ## Auto-fix lint + format
 
 run:  ## Run the web admin + scheduler locally on :8080
 	CHRONOKEEP_DATA_DIR=./data CHRONOKEEP_STORAGE_DIR=./backups uv run chronokeep serve --reload
+
+reset-password:  ## Reset a local user's password: make reset-password u=Decstasy
+	CHRONOKEEP_DATA_DIR=./data CHRONOKEEP_STORAGE_DIR=./backups uv run chronokeep reset-password $(u)
 
 preview:  ## Render all templates with fixture data into ./_preview
 	uv run python scripts/preview.py ./_preview

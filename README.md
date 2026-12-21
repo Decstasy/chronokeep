@@ -188,12 +188,24 @@ chronokeep reset-password alice   # locked out? prompts for a new password
 Usernames are **case-sensitive** at login — if your account is `Decstasy`,
 `decstasy` won't match. If you've forgotten the password, reset it from the
 CLI (no UI needed). The username here is matched case-insensitively, and the
-password is prompted (never stored in shell history):
+password is prompted (never stored in shell history).
+
+The CLI must point at the **same data directory as your running server**, so
+use the Makefile target when you run locally — it sets `CHRONOKEEP_DATA_DIR`
+exactly like `make run` does:
 
 ```bash
-chronokeep reset-password Decstasy                 # prompts for the new password
-chronokeep reset-password Decstasy --activate      # also re-enable a disabled account
-# in Docker:
+make reset-password u=Decstasy        # prompts for the new password
+```
+
+Running `chronokeep` directly (or in Docker) instead? Pass the data dir
+yourself so it opens the live DB, not the `/data` default:
+
+```bash
+CHRONOKEEP_DATA_DIR=./data uv run chronokeep reset-password Decstasy
+uv run chronokeep reset-password Decstasy --activate   # also re-enable a disabled account
+
+# in Docker (the container's env already points at the right /data):
 docker compose exec chronokeep chronokeep reset-password Decstasy
 ```
 
