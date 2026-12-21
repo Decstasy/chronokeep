@@ -5,6 +5,13 @@ file is maintained automatically by
 [release-please](https://github.com/googleapis/release-please) from
 [Conventional Commit](https://www.conventionalcommits.org/) messages.
 
+## [0.2.1](https://github.com/Decstasy/chronokeep/compare/chronokeep-v0.2.0...chronokeep-v0.2.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* accept directory logins and IPv6 hosts, re-anchor snapshots on storage ([c0a5935](https://github.com/Decstasy/chronokeep/commit/c0a5935534a55b6240288abd0b6bfe4b8434565d))
+
 ## [0.2.0](https://github.com/Decstasy/chronokeep/compare/chronokeep-v0.1.0...chronokeep-v0.2.0) (2026-12-21)
 
 
