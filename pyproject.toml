@@ -65,6 +65,11 @@ testpaths = ["tests"]
 markers = [
     "rsync: tests that shell out to a real rsync binary",
 ]
+filterwarnings = [
+    # Starlette's TestClient warns that it uses httpx rather than httpx2. It's a
+    # test-only dependency detail we don't control; ignore just this message.
+    "ignore:Using .httpx. with .starlette.testclient. is deprecated:UserWarning",
+]
 
 [tool.ruff]
 line-length = 100

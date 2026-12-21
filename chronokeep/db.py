@@ -6,6 +6,8 @@ migrations at startup; the app never calls ``create_all``.
 
 from __future__ import annotations
 
+import datetime as _dt
+import sqlite3 as _sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -14,6 +16,13 @@ from sqlalchemy import create_engine, event, inspect
 from sqlalchemy.orm import Session, sessionmaker
 
 from .config import get_settings
+
+# Python 3.12 deprecated sqlite3's built-in datetime/date adapters. Register
+# explicit ones (ISO 8601, space separator) so a raw datetime bound to the DB
+# serializes in the format SQLAlchemy's SQLite DATETIME reader expects — no
+# deprecation warning, no behaviour change.
+_sqlite3.register_adapter(_dt.datetime, lambda v: v.isoformat(sep=" "))
+_sqlite3.register_adapter(_dt.date, _dt.date.isoformat)
 
 _settings = get_settings()
 
