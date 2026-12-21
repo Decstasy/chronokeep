@@ -134,7 +134,7 @@ def test_bandwidth_zero_means_unlimited_none():
     assert out["bandwidth_limit_kbps"] is None
 
 
-@pytest.mark.parametrize("bad", ["-oProxyCommand=sh", "-x", "ro ot", "a@b", "a/b"])
+@pytest.mark.parametrize("bad", ["-oProxyCommand=sh", "-x", "ro ot", "a:b", "a/b"])
 def test_validate_rejects_option_injection_ssh_user(bad):
     # ssh_user is inheritable (non-privileged), so an org/group admin could set it
     # via overrides; it must still be rejected before it can reach an rsync argv.
@@ -144,3 +144,9 @@ def test_validate_rejects_option_injection_ssh_user(bad):
 
 def test_validate_accepts_normal_ssh_user():
     assert validate_overrides({"ssh_user": " backup "}, is_global_admin=False)["ssh_user"] == "backup"
+
+
+@pytest.mark.parametrize("login", ["alice@corp.local", "CORP\\alice", "svc-backup$"])
+def test_validate_accepts_directory_ssh_user_override(login):
+    # AD/SSSD logins must survive an org/group override save.
+    assert validate_overrides({"ssh_user": login}, is_global_admin=False)["ssh_user"] == login

@@ -152,10 +152,38 @@ def test_validate_ssh_host_rejects_unsafe(bad):
 def test_validate_ssh_host_accepts_normal():
     assert ssh.validate_ssh_host("  web01.acme.internal ") == "web01.acme.internal"
     assert ssh.validate_ssh_host("10.0.0.5") == "10.0.0.5"
-    assert ssh.validate_ssh_host("[2001:db8::1]") == "[2001:db8::1]"
 
 
-@pytest.mark.parametrize("bad", ["-oProxyCommand=x", "ro ot", "", "-x", "a@b", "a/b"])
+@pytest.mark.parametrize(
+    "given,bare",
+    [
+        ("[2001:db8::1]", "2001:db8::1"),
+        ("2001:db8::1", "2001:db8::1"),
+        (" [::1] ", "::1"),
+        ("fe80::1%eth0", "fe80::1%eth0"),
+        ("[10.0.0.5]", "10.0.0.5"),
+    ],
+)
+def test_validate_ssh_host_returns_ip_unbracketed(given, bare):
+    # ssh and ssh-keyscan take the bare address; brackets are only for rsync.
+    assert ssh.validate_ssh_host(given) == bare
+
+
+@pytest.mark.parametrize("bad", ["[web01]", "[-oProxyCommand=x]", "[2001:db8::1", "2001:db8::zz"])
+def test_validate_ssh_host_rejects_bad_brackets_and_ipv6(bad):
+    with pytest.raises(ValueError):
+        ssh.validate_ssh_host(bad)
+
+
+def test_rsync_remote_brackets_only_ipv6():
+    assert ssh.rsync_remote("root", "web01") == "root@web01"
+    assert ssh.rsync_remote("root", "10.0.0.5") == "root@10.0.0.5"
+    assert ssh.rsync_remote("root", "2001:db8::1") == "root@[2001:db8::1]"
+
+
+@pytest.mark.parametrize(
+    "bad", ["-oProxyCommand=x", "ro ot", "", "-x", "a:b", "a/b", "a\tb", "a\nb", "a\x00b"]
+)
 def test_validate_ssh_user_rejects_unsafe(bad):
     with pytest.raises(ValueError):
         ssh.validate_ssh_user(bad)
@@ -163,6 +191,23 @@ def test_validate_ssh_user_rejects_unsafe(bad):
 
 def test_validate_ssh_user_accepts_normal():
     assert ssh.validate_ssh_user(" backup ") == "backup"
+
+
+@pytest.mark.parametrize("login", ["alice@corp.local", "CORP\\alice", "WS01$", "first.last-2"])
+def test_validate_ssh_user_accepts_directory_logins(login):
+    # AD/SSSD logins: rsync splits user@host at the last '@', and the value only
+    # ever travels as argv, so '@', '\\' and '$' are safe.
+    assert ssh.validate_ssh_user(login) == login
+
+
+@pytest.mark.parametrize("subdir", ["../../..", "..", ".", "", "/etc"])
+def test_snapshot_root_rejects_dest_subdir_outside_storage(populated, subdir):
+    """dest_subdir is admin-set; it must not move the source root to (or above)
+    the storage root, or browse/restore could read arbitrary host directories."""
+    source, snap = populated
+    source.dest_subdir = subdir
+    with pytest.raises(ValueError):
+        restore.snapshot_root(source, snap)
 
 
 @pytest.mark.parametrize("bad", ["", "   ", "-rsh", "/etc\npwn", "/a\rb"])
@@ -197,3 +242,29 @@ def test_build_restore_argv_ends_options_before_operands(tmp_path):
     assert i == len(argv) - 3  # only src + dest follow the marker
     assert argv[i + 1] == str(d) + "/"
     assert argv[i + 2] == "u@h:/dst"
+
+
+def test_restore_to_host_brackets_ipv6_and_keeps_directory_login(populated, monkeypatch):
+    source, snap = populated
+    seen = {}
+
+    def fake_run(argv, **kw):
+        seen["argv"] = argv
+        return __import__("subprocess").CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(restore.subprocess, "run", fake_run)
+    restore.restore_to_host(source, snap, "etc", "[2001:db8::1]", "CORP\\alice", "/restore")
+    assert seen["argv"][-1] == "CORP\\alice@[2001:db8::1]:/restore"
+
+
+def test_pin_host_key_uses_bare_ipv6_for_scan_and_token(tmp_path, monkeypatch):
+    calls = []
+    kh = tmp_path / "known_hosts"
+    kh.write_text("[2001:db8::1]:2222 ssh-ed25519 AAAA\n")
+    monkeypatch.setattr(ssh, "known_hosts_path", lambda: kh)
+    monkeypatch.setattr(
+        ssh, "scan_host_key", lambda h, p: calls.append((h, p)) or f"[{h}]:{p} ssh-ed25519 AAAA\n"
+    )
+    assert ssh.pin_host_key(ssh.validate_ssh_host("[2001:db8::1]"), 2222)
+    assert calls == [("2001:db8::1", 2222)]
+    assert kh.read_text().count("ssh-ed25519") == 1  # recognised as already pinned

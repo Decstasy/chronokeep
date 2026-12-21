@@ -17,7 +17,12 @@ def snapshot_root(source: Source, snapshot: str) -> Path:
     # storage dir. Checking only against the storage root would let
     # ``snapshot="../<other-source>/<snap>"`` resolve into another tenant's tree,
     # so anchor on the source's own directory and forbid path separators.
-    source_root = (get_settings().storage_dir / source.dest_subdir).resolve()
+    storage = get_settings().storage_dir.resolve()
+    source_root = (storage / source.dest_subdir).resolve()
+    # dest_subdir is admin-set and could itself be '..', absolute or empty, so
+    # the source's own dir must sit strictly *inside* the storage root, too.
+    if storage not in source_root.parents:
+        raise ValueError("source directory escapes storage root")
     name = (snapshot or "").strip()
     if not name or name in (".", "..") or "/" in name or "\\" in name:
         raise ValueError("invalid snapshot name")
@@ -137,7 +142,7 @@ def restore_to_host(
     )
 
     argv = build_restore_argv(
-        src, f"{dest_user}@{dest_host}:{dest_path}", transport.command, delete=delete, dry_run=dry_run
+        src, f"{ssh.rsync_remote(dest_user, dest_host)}:{dest_path}", transport.command, delete=delete, dry_run=dry_run
     )
     if transport.password:
         argv = ["sshpass", "-e", *argv]

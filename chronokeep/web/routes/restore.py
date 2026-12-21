@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from ...config import get_settings
 from ...db import get_db
 from ...engine import restore as restore_engine
-from ...engine import rotation
+from ...engine import rotation, ssh
 from ...models import Role, role_at_least
 from ..deps import load_source, require_user, templates
 
@@ -52,6 +52,15 @@ def restore_browse(
     )
 
 
+def _same_host(a: str, b: str) -> bool:
+    """Whether two host strings name the same host after normalisation, so an
+    IPv6 address matches with or without brackets. Invalid input never matches."""
+    try:
+        return ssh.validate_ssh_host(a) == ssh.validate_ssh_host(b)
+    except ValueError:
+        return False
+
+
 @router.post("/sources/{source_id:int}/restore", response_class=HTMLResponse)
 def restore_run(
     source_id: int,
@@ -72,7 +81,9 @@ def restore_run(
     # never with --delete. Restoring to an arbitrary host or wiping the target
     # is destructive / cross-host, so it takes admin on the source's org.
     is_org_admin = role_at_least(user.role_for(source.organization_id), Role.admin)
-    if not is_org_admin and (dest_host.strip() != source.ssh_host or delete == "on"):
+    if not is_org_admin and (
+        not _same_host(dest_host, source.ssh_host) or delete == "on"
+    ):
         raise HTTPException(
             status_code=403,
             detail="Restoring to another host or with --delete requires admin on this org",

@@ -96,3 +96,17 @@ def test_build_rsync_command_rejects_option_injection(tmp_path, bad):
     instead of reaching the argv."""
     with pytest.raises(ValueError):
         build_rsync_command(_source(**bad), tmp_path / "snap", None, TRANSPORT)
+
+
+def test_ipv6_host_is_bracketed_in_remote_spec(tmp_path):
+    # Stored bracketed (legacy) or bare, the spec rsync sees is user@[addr]:path.
+    for host in ("2001:db8::1", "[2001:db8::1]"):
+        argv = build_rsync_command(_source(ssh_host=host), tmp_path / "snap", None, TRANSPORT)
+        assert "backup@[2001:db8::1]:/etc" in argv
+
+
+def test_directory_login_reaches_remote_spec(tmp_path):
+    argv = build_rsync_command(
+        _source(ssh_user="alice@corp.local"), tmp_path / "snap", None, TRANSPORT
+    )
+    assert "alice@corp.local@host.example.com:/etc" in argv

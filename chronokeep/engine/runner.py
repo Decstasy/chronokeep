@@ -218,7 +218,7 @@ def build_rsync_command(
     # local target), so a host or path beginning with '-' can't be read as an
     # rsync option.
     argv.append("--")
-    remote = f"{remote_user}@{remote_host}"
+    remote = ssh.rsync_remote(remote_user, remote_host)
     for path in source.include_paths or []:
         argv.append(f"{remote}:{path}")
     argv.append(str(target) + "/")

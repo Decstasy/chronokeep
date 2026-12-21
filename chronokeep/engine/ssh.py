@@ -8,6 +8,7 @@ installs on the remote host.
 """
 from __future__ import annotations
 
+import ipaddress
 import os
 import re
 import shlex
@@ -32,31 +33,63 @@ from ..models import AuthMethod
 # Validate at every entry point — source save and restore — so such a value
 # never reaches the argv. The rsync builders additionally insert a ``--``
 # end-of-options marker as a structural second layer.
-_USER_RE = re.compile(r"\A(?!-)[A-Za-z0-9._-]+\Z")
 _HOST_RE = re.compile(r"\A(?!-)[A-Za-z0-9._-]+\Z")
-_HOST_IPV6_RE = re.compile(r"\A\[[0-9A-Fa-f:]+\]\Z")
 
 
 def validate_ssh_user(user: str) -> str:
-    """Return a stripped, safe SSH login name, or raise ``ValueError``."""
+    """Return a stripped, safe SSH login name, or raise ``ValueError``.
+
+    Only what enables option injection or breaks the ``user@host:path`` spec is
+    rejected: a leading ``-``, whitespace/control characters, ``:`` and ``/``.
+    Directory logins such as ``alice@corp.local``, ``DOMAIN\\alice`` and machine
+    accounts ending in ``$`` stay valid — rsync splits the login at the *last*
+    ``@`` and the values only ever travel as argv, never through a shell.
+    """
     u = (user or "").strip()
-    if not _USER_RE.match(u):
+    if (
+        not u
+        or u.startswith("-")
+        or any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in u)
+        or ":" in u
+        or "/" in u
+    ):
         raise ValueError(
-            f"Invalid SSH user {user!r}: use letters, digits, dot, dash or "
-            "underscore, and don't start with '-'."
+            f"Invalid SSH user {user!r}: must not be empty, start with '-', or "
+            "contain whitespace, control characters, ':' or '/'."
         )
     return u
 
 
 def validate_ssh_host(host: str) -> str:
-    """Return a stripped, safe hostname/IP, or raise ``ValueError``."""
+    """Return a stripped, safe hostname/IP, or raise ``ValueError``.
+
+    IP addresses are returned **bare** — ``[2001:db8::1]`` becomes
+    ``2001:db8::1`` — because ssh and ssh-keyscan take the address unbracketed.
+    Use :func:`rsync_remote` to build the bracketed form rsync needs.
+    """
     h = (host or "").strip()
-    if not (_HOST_RE.match(h) or _HOST_IPV6_RE.match(h)):
+    candidate = h[1:-1] if h.startswith("[") and h.endswith("]") else h
+    try:
+        ipaddress.ip_address(candidate)
+    except ValueError:
+        if candidate == h and _HOST_RE.match(h):
+            return h
         raise ValueError(
             f"Invalid SSH host {host!r}: use a hostname or IP address (letters, "
-            "digits, dot, dash; bracketed for IPv6) that doesn't start with '-'."
-        )
-    return h
+            "digits, dot, dash; IPv6 with or without brackets) that doesn't "
+            "start with '-'."
+        ) from None
+    return candidate
+
+
+def rsync_remote(user: str, host: str) -> str:
+    """The ``user@host`` prefix of an rsync remote spec.
+
+    An IPv6 host is bracketed (``user@[2001:db8::1]``) so rsync doesn't mistake
+    its colons for the host/path separator; rsync strips the brackets again
+    before handing the host to ssh.
+    """
+    return f"{user}@[{host}]" if ":" in host else f"{user}@{host}"
 
 
 def validate_remote_path(path: str) -> str:
