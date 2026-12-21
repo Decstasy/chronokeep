@@ -5,27 +5,45 @@ on:
     branches: [main]
   pull_request:
 
+# Least privilege: CI only needs to read the checked-out code.
+permissions:
+  contents: read
+
+# Cancel superseded PR runs, but never cancel a run on main (every main
+# commit should be fully tested).
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Test the range the package claims to support (requires-python >=3.11).
+        python-version: ["3.11", "3.12"]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v7
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python-version }}
+          enable-cache: true
 
-      - name: Install project (with dev extras)
-        run: uv pip install --system -e '.[dev]'
+      - name: Install project (locked, with dev extras)
+        # uv sync builds the project venv from uv.lock; --locked fails if the
+        # lockfile is out of date, so a dependency bump must be committed with it.
+        run: uv sync --locked --extra dev
 
       - name: Lint
-        run: ruff check .
+        run: uv run --no-sync ruff check .
 
       - name: Test
         # rsync + ssh-keyscan ship on the ubuntu runner, so the hard-link
         # end-to-end tests run for real here too.
-        run: pytest -q
+        run: uv run --no-sync pytest -q
 
       - name: Migrations in sync with models
         # Fails if someone changed a model but forgot `make revision`.
@@ -33,5 +51,5 @@ jobs:
           CHRONOKEEP_DATA_DIR: /tmp/ckci/data
           CHRONOKEEP_STORAGE_DIR: /tmp/ckci/backups
         run: |
-          chronokeep migrate
-          alembic check
+          uv run --no-sync chronokeep migrate
+          uv run --no-sync alembic check
