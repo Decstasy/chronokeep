@@ -249,6 +249,71 @@ def test_explicit_default_schedule_pins_over_a_group_override(world):
         assert s.settings_json.get("schedule_cron") == "0 2 * * *"
 
 
+def _ga_id():
+    from chronokeep.db import session_scope
+
+    with session_scope() as db:
+        return db.query(Group).filter_by(slug="ga").one().id
+
+
+def test_schedule_builder_renders_on_org_and_group_forms(world):
+    c = _login("a_admin")
+    g = c.get(f"/groups/{_ga_id()}").text
+    o = c.get(f"/orgs/{world['org_a']}").text
+    for page in (g, o):
+        assert "data-schedule" in page  # the builder, not a raw cron box
+        assert 'data-sched-freq' in page
+        assert 'name="schedule_cron"' in page  # still submits under the same name
+
+
+def test_invalid_cron_rejected_at_group_level(world):
+    c = _login("a_admin")
+    r = c.post(
+        f"/groups/{_ga_id()}",
+        data={"name": "ga", "schedule_cron": "1 40 * * *"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 400
+
+
+def test_explicit_default_schedule_pins_at_group_level(world):
+    # Same guarantee as the host-level test, one level up: org scheduled 03:00,
+    # the group is set to the default 02:00 and must keep it (not silently inherit).
+    from chronokeep.db import session_scope
+
+    with session_scope() as db:
+        org = db.get(Organization, world["org_a"])
+        org.settings_json = {**(org.settings_json or {}), "schedule_cron": "0 3 * * *"}
+    c = _login("a_admin")
+    r = c.post(
+        f"/groups/{_ga_id()}",
+        data={"name": "ga", "schedule_cron": "0 2 * * *"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 302
+    with session_scope() as db:
+        g = db.query(Group).filter_by(slug="ga").one()
+        assert g.settings_json.get("schedule_cron") == "0 2 * * *"
+
+
+def test_remove_host_from_group_detaches_and_ungroups_it(world):
+    from chronokeep.db import session_scope
+
+    gid = _ga_id()
+    c = _login("a_admin")
+    r = c.post(f"/groups/{gid}/hosts/{world['A']}/remove", follow_redirects=False)
+    assert r.status_code == 302
+    with session_scope() as db:
+        assert db.get(Source, world["A"]).group_id is None
+
+
+def test_remove_host_rejects_a_host_not_in_that_group(world):
+    # host B lives in org B, not in group ga -> 404, never silently detached.
+    c = _login("a_admin")
+    r = c.post(f"/groups/{_ga_id()}/hosts/{world['B']}/remove", follow_redirects=False)
+    assert r.status_code == 404
+
+
 # --- restore destination restriction ------------------------------------------
 
 

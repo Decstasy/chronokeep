@@ -29,6 +29,27 @@
     <div><button class="btn btn-primary">Save group</button></div>
   </form>
 
+  <section class="panel form-sect" style="margin-top:20px">
+    <h3>Hosts in this group</h3>
+    {% if hosts %}
+    <p class="hint" style="margin:-6px 0 6px">Removing a host leaves it ungrouped — it then inherits the organization directly.</p>
+    <div class="grouptree">
+      {% for h in hosts %}
+      <div class="row-between" style="padding:8px 0;border-top:1px solid var(--line)">
+        <a href="/sources/{{ h.id }}" class="mono" style="color:var(--text)">{{ h.name }} <span class="muted">· {{ h.ssh_host }}</span></a>
+        <form method="post" action="/groups/{{ group.id }}/hosts/{{ h.id }}/remove"
+              data-confirm="Remove {{ h.name }} from {{ group.name }}? It will inherit the organization directly."
+              onsubmit="return confirm(this.dataset.confirm)">
+          <button class="btn btn-sm btn-ghost">Remove</button>
+        </form>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="hint" style="margin:0">No hosts are assigned directly to this group. Hosts in child groups are managed from those groups.</p>
+    {% endif %}
+  </section>
+
   <div class="row-between" style="margin-top:18px">
     {% if children or hosts_here %}
     <span class="hint" style="margin:0">Move its hosts and child groups elsewhere before deleting.</span>

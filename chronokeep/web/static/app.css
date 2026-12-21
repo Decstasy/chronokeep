@@ -443,7 +443,7 @@ pre.term.short { max-height: 13rem; }
 /* small inline badge + text-button, used in the users/roles admin */
 .pill{display:inline-block;font-size:var(--t-xs);letter-spacing:.04em;padding:1px 8px;border:1px solid var(--line);border-radius:999px;vertical-align:middle}
 .linkish{font:inherit;background:none;border:0;cursor:pointer;color:var(--faint)}
-.linkish:hover{color:var(--ink)}
+.linkish:hover{color:var(--text)}
 
 /* --- schedule builder ------------------------------------------------ */
 .sched-inherit { display: flex; align-items: center; gap: 8px; font-size: var(--t-sm); color: var(--muted); margin: 8px 0 10px; cursor: pointer; }
@@ -469,7 +469,7 @@ pre.term.short { max-height: 13rem; }
 }
 .hchip { min-width: 36px; padding: 5px 7px; }
 .dchip:hover, .hchip:hover { color: var(--text); border-color: var(--line-2); }
-.dchip.on, .hchip.on { color: var(--ink); background: var(--brass-2); border-color: var(--brass-2); font-weight: 600; }
+.dchip.on, .hchip.on { color: var(--brass-ink); background: var(--brass-2); border-color: var(--brass-2); font-weight: 600; }
 .sched-quick { font-size: var(--t-xs); color: var(--faint); }
 .sched-quick a { color: var(--brass-2); }
 .sched-summary { margin: 2px 0 0; color: var(--text); font-size: var(--t-sm); }

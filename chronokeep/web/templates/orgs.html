@@ -28,7 +28,7 @@
   <div class="grouptree" style="margin-top:12px">
     {% for g, depth in c.forest %}
     <div class="row-between" style="padding:5px 0;border-top:1px solid var(--line)">
-      <a href="/groups/{{ g.id }}" class="mono" style="padding-left:{{ depth * 22 }}px;color:var(--ink)">
+      <a href="/groups/{{ g.id }}" class="mono" style="padding-left:{{ depth * 22 }}px;color:var(--text)">
         {{ '└ ' if depth else '' }}{{ g.name }}
       </a>
       <span class="hint mono" style="margin:0">{{ c.counts.get(g.id, 0) }} host{{ '' if c.counts.get(g.id, 0) == 1 else 's' }}</span>

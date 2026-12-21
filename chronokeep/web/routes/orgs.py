@@ -222,6 +222,9 @@ def group_detail(
     blocked = {g.id for g in siblings if group_id in {a.id for a in g.ancestor_chain()}}
     parents = [g for g in siblings if g.id not in blocked]
     counts = _host_counts(db, group.org_id)
+    hosts = db.execute(
+        select(Source).where(Source.group_id == group_id).order_by(Source.name)
+    ).scalars().all()
     return templates.TemplateResponse(
         request,
         "group_form.html",
@@ -231,6 +234,7 @@ def group_detail(
             "group": group,
             "overrides": group.settings_json or {},
             "parents": sorted(parents, key=lambda g: g.name.lower()),
+            "hosts": hosts,
             "hosts_here": counts.get(group_id, 0),
             "children": db.scalar(
                 select(func.count(Group.id)).where(Group.parent_id == group_id)
@@ -269,6 +273,26 @@ async def save_group(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     db.commit()
     _reschedule_org(db, group.org_id)
+    return RedirectResponse(f"/groups/{group_id}", status_code=302)
+
+
+@router.post("/groups/{group_id:int}/hosts/{source_id:int}/remove")
+def remove_host_from_group(
+    group_id: int,
+    source_id: int,
+    user=Depends(require_user),
+    db: Session = Depends(get_db),
+):
+    """Detach a host from this group: it becomes ungrouped and inherits the org
+    directly. Settings/schedule may change, so re-resolve and reschedule it."""
+    _load_group_admin(db, user, group_id)  # admin-of-org guard (raises 404 otherwise)
+    source = db.get(Source, source_id)
+    if source is None or source.group_id != group_id:
+        raise HTTPException(status_code=404, detail="Not found")
+    source.group_id = None
+    source.clear_resolved()
+    db.commit()
+    scheduler.upsert_job(source)
     return RedirectResponse(f"/groups/{group_id}", status_code=302)
 
 

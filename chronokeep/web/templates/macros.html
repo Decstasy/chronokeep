@@ -35,3 +35,83 @@
   {% for _ in range(empties) %}<span class="cell blank"></span>{% endfor %}
 </div>
 {%- endmacro %}
+
+{# Schedule builder: friendly Simple mode over a raw cron field. `current` is the
+   stored cron (or ''); `inherited` is the parent value to show in the Inherit label
+   (omit for org/group, where it just reads "Inherit from parent"). Wired by
+   wireSchedule() in app.js, which supports more than one builder per page. #}
+{% macro sched_builder(current, inherited=None, label='Schedule') -%}
+{% set days = [(1,'Mon'),(2,'Tue'),(3,'Wed'),(4,'Thu'),(5,'Fri'),(6,'Sat'),(0,'Sun')] %}
+<div class="field sched" data-schedule style="margin-bottom:0">
+  <label>{{ label }} <span class="muted" style="font-weight:400">— runs in server local time</span></label>
+
+  <label class="sched-inherit">
+    <input type="checkbox" data-sched-inherit {{ 'checked' if not current }}>
+    {% if inherited %}Inherit from group / org <span class="muted mono">({{ inherited }})</span>
+    {%- else %}Inherit from parent{% endif %}
+  </label>
+
+  <div class="sched-body" data-sched-body>
+    <div class="sched-tabs" role="tablist">
+      <button type="button" class="sched-tab on" data-sched-mode="simple">Simple</button>
+      <button type="button" class="sched-tab" data-sched-mode="cron">Cron</button>
+    </div>
+
+    <div data-sched-panel="simple" class="sched-simple">
+      <div class="sched-row">
+        <select data-sched-freq class="sched-freq">
+          <option value="minutes">Every N minutes</option>
+          <option value="hourly">Every N hours</option>
+          <option value="daily" selected>Daily</option>
+          <option value="hours">Specific hours</option>
+          <option value="monthly">Monthly</option>
+        </select>
+      </div>
+
+      <div class="sched-row" data-sched-for="minutes">
+        <span>every</span>
+        <select data-sched-nmin>{% for n in [5,10,15,20,30] %}<option value="{{ n }}"{{ ' selected' if n==15 }}>{{ n }}</option>{% endfor %}</select>
+        <span>minutes</span>
+      </div>
+
+      <div class="sched-row" data-sched-for="hourly">
+        <span>every</span>
+        <select data-sched-nhour>{% for n in [1,2,3,4,6,8,12] %}<option value="{{ n }}"{{ ' selected' if n==2 }}>{{ n }}</option>{% endfor %}</select>
+        <span>hour(s) at minute</span>
+        <input type="number" min="0" max="59" value="0" data-sched-hmin class="sched-numin">
+      </div>
+
+      <div class="sched-row" data-sched-for="daily monthly">
+        <span>at</span><input type="time" value="02:00" data-sched-time class="sched-time">
+      </div>
+
+      <div class="sched-row" data-sched-for="monthly">
+        <span>on day</span><input type="number" min="1" max="31" value="1" data-sched-dom class="sched-numin">
+        <span>of the month</span>
+      </div>
+
+      <div class="sched-row col" data-sched-for="hours">
+        <div><span>at minute</span> <input type="number" min="0" max="59" value="0" data-sched-hrmin class="sched-numin"> <span>past these hours:</span></div>
+        <div class="sched-hours" data-sched-hours>{% for h in range(24) %}<button type="button" class="hchip" data-h="{{ h }}">{{ '%02d'|format(h) }}</button>{% endfor %}</div>
+      </div>
+
+      <div class="sched-row col" data-sched-for="daily hours">
+        <div class="sched-days-head"><span>on days</span>
+          <span class="sched-quick"><a href="#" data-sched-quick="weekdays">Weekdays</a> · <a href="#" data-sched-quick="weekend">Weekend</a> · <a href="#" data-sched-quick="all">Every day</a></span>
+        </div>
+        <div class="sched-days" data-sched-days>{% for n, lbl in days %}<button type="button" class="dchip" data-d="{{ n }}">{{ lbl }}</button>{% endfor %}</div>
+      </div>
+
+      <p class="hint sched-summary" data-sched-summary></p>
+    </div>
+
+    <div data-sched-panel="cron" hidden>
+      <input type="text" name="schedule_cron" class="mono" data-sched-cron
+             value="{{ current }}" autocomplete="off" spellcheck="false">
+      <p class="hint">Five fields: <span class="mono">minute hour day month weekday</span> — supports lists, ranges and steps, e.g. <span class="mono">0 6,8,16,21 * * *</span></p>
+    </div>
+
+    <div class="sched-preview" data-sched-preview>Choose a schedule to see when it runs.</div>
+  </div>
+</div>
+{%- endmacro %}

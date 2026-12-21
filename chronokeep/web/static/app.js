@@ -217,8 +217,9 @@ function wireOrgGroup() {
 // cron string into that field; a debounced server call renders the next run times so
 // the preview can't drift from the scheduler. Like the rest of the UI, this needs JS.
 function wireSchedule() {
-  var root = document.querySelector("[data-schedule]");
-  if (!root) return;
+  document.querySelectorAll("[data-schedule]").forEach(wireScheduleOne);
+}
+function wireScheduleOne(root) {
   var $ = function (s) { return root.querySelector(s); };
   var cronInput = $("[data-sched-cron]");
   var freq = $("[data-sched-freq]");
