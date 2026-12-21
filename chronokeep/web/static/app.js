@@ -69,7 +69,7 @@ function wireFleet() {
   var rows = Array.prototype.slice.call(fleet.querySelectorAll("[data-name]"));
   var search = document.querySelector("[data-fleet-search]");
   var countEl = document.querySelector("[data-fleet-count]");
-  var sevRank = { failed: 0, overdue: 1, running: 2, idle: 3, healthy: 4 };
+  var sevRank = { failed: 0, overdue: 1, aborted: 2, running: 3, pending: 4, healthy: 5, disabled: 6 };
 
   // Each sort key has a sensible first-click direction; clicking the active
   // key again flips it. (name A→Z, most-severe first, stalest first, largest first.)

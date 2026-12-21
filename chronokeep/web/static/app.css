@@ -25,7 +25,8 @@
   --run:        #4fb2e8;   /* running */
   --warn:       #e3a52f;   /* overdue */
   --fail:       #ef6a4f;   /* failed */
-  --idle:       #597176;   /* idle / disabled / empty */
+  --abort:      #9a86c9;   /* aborted — operator-cancelled */
+  --idle:       #597176;   /* pending / disabled / empty */
 
   --glow-1:     #0f2730;   /* page backdrop glows */
   --glow-2:     #0d2228;
@@ -68,6 +69,7 @@
   --run:        #1577b0;
   --warn:       #8f6300;
   --fail:       #c0391c;
+  --abort:      #6a4fa0;
   --idle:       #6c8286;
 
   --glow-1:     #dcebe7;
@@ -168,6 +170,7 @@ h2.sect::first-letter { text-transform: uppercase; }
 .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: none; }
 .s-fresh  { --s: var(--fresh); } .s-run  { --s: var(--run);  }
 .s-warn   { --s: var(--warn);  } .s-fail { --s: var(--fail); }
+.s-abort  { --s: var(--abort); } .s-off  { --s: var(--idle); }
 .s-idle   { --s: var(--idle);  }
 /* inline so var(--s) resolves on the dot element itself (a :root var would
    bake in the fallback and kill the glow); light mode drops it as it smudges */

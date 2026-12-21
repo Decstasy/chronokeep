@@ -29,7 +29,11 @@ def _run_job(source_id: int) -> None:
 def get_scheduler() -> BackgroundScheduler:
     global _scheduler
     if _scheduler is None:
-        _scheduler = BackgroundScheduler(timezone="UTC")
+        # Schedules are interpreted in the server's local timezone, so a user's
+        # "0 2 * * *" fires at 02:00 their time (and follows DST), not 02:00 UTC.
+        from .schedule import local_tz
+
+        _scheduler = BackgroundScheduler(timezone=local_tz())
     return _scheduler
 
 
@@ -52,9 +56,13 @@ def upsert_job(source: Source) -> None:
         if sched.get_job(jid):
             sched.remove_job(jid)
         return
+    from .schedule import local_tz
+
     try:
-        trigger = CronTrigger.from_crontab(source.schedule_cron, timezone="UTC")
-    except ValueError:
+        trigger = CronTrigger.from_crontab(source.schedule_cron, timezone=local_tz())
+    except (ValueError, TypeError):
+        # Shouldn't happen — the form rejects invalid crons — but never let one
+        # bad value take down sync_jobs for the whole fleet.
         log.error("invalid cron for source %s: %r", source.id, source.schedule_cron)
         return
     sched.add_job(

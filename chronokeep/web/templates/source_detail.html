@@ -52,7 +52,7 @@
   </div>
   <div class="cellv">
     <div class="lab">Next run</div>
-    <div class="val mono" style="font-size:var(--t-base)">{{ next.strftime('%b %d · %H:%M') if next else '—' }}</div>
+    <div class="val mono" style="font-size:var(--t-base)">{{ next|localtime('%b %d · %H:%M') }}</div>
   </div>
 </div>
 
@@ -124,7 +124,7 @@
         <tbody>
           {% for run in runs %}
           <tr onclick="location.href='/runs/{{ run.id }}'">
-            <td class="mono">{{ run.started_at.strftime('%m-%d %H:%M') }}</td>
+            <td class="mono">{{ run.started_at|localtime('%m-%d %H:%M') }}</td>
             <td>{{ m.run_pip(run.status) }}</td>
             <td class="num">{{ run.bytes_transferred|filesizeformat_bin }}</td>
             <td class="num">{{ m.duration(run) }}</td>

@@ -13,6 +13,7 @@ from ... import crypto, scheduler
 from ...db import get_db
 from ...engine import ssh
 from ...models import AuthMethod, Group, Organization, Role, Source
+from ...schedule import is_valid_cron
 from ...settings_keys import DEFAULTS
 from ..deps import (
     admin_org_ids,
@@ -135,7 +136,12 @@ def _apply_form(source: Source, form: dict, *, is_global_admin: bool) -> None:
     else:
         source.clear_override("one_file_system")
     _set_inherited(source, "retention", max(1, int(form.get("retention") or 7)))
-    _set_inherited(source, "schedule_cron", (form.get("schedule_cron") or "0 2 * * *").strip())
+    cron = (form.get("schedule_cron") or "0 2 * * *").strip()
+    if not is_valid_cron(cron):
+        raise ValueError(
+            f"{cron!r} is not a valid 5-field cron expression (minute hour day month weekday)."
+        )
+    _set_inherited(source, "schedule_cron", cron)
     _set_inherited(source, "bandwidth_limit_kbps", bw)
     _set_inherited(source, "timeout_seconds", int(form.get("timeout_seconds") or 21600))
     # Privileged (code-exec / transport) keys: only a global admin may change them.
@@ -177,6 +183,23 @@ def _form_context(db: Session, user, source) -> dict:
     return {"orgs": orgs, "groups": groups, "inherited": inherited, "raw": raw}
 
 
+def _form_error(request: Request, user, source, db: Session, message: str) -> HTMLResponse:
+    """Re-render the source form with a validation error (HTTP 400)."""
+    return templates.TemplateResponse(
+        request,
+        "source_form.html",
+        {
+            "request": request,
+            "user": user,
+            "source": source,
+            "AuthMethod": AuthMethod,
+            "error": message,
+            **_form_context(db, user, source),
+        },
+        status_code=400,
+    )
+
+
 @router.get("/sources/new", response_class=HTMLResponse)
 def new_source(
     request: Request, user=Depends(require_any_admin), db: Session = Depends(get_db)
@@ -210,7 +233,10 @@ async def create_source(
     source.slug = _unique_value(db, Source.slug, _slugify(form["name"]))
     source.organization_id = org_id
     source.group_id = group_id
-    _apply_form(source, form, is_global_admin=user.is_admin)
+    try:
+        _apply_form(source, form, is_global_admin=user.is_admin)
+    except ValueError as e:
+        return _form_error(request, user, None, db, str(e))
     # dest_subdir is the on-disk path; keep it unique across orgs so no two
     # sources ever share (and recycle/restore) the same directory.
     source.dest_subdir = _unique_value(db, Source.dest_subdir, source.dest_subdir)
@@ -262,7 +288,12 @@ async def update_source(
         group_id = int(gid) if gid else None
         _check_group(db, group_id, source.organization_id)
         source.group_id = group_id
-    _apply_form(source, form, is_global_admin=user.is_admin)
+    try:
+        _apply_form(source, form, is_global_admin=user.is_admin)
+    except ValueError as e:
+        db.rollback()
+        source = load_source(db, user, source_id, need=Role.admin)
+        return _form_error(request, user, source, db, str(e))
     db.commit()
     scheduler.upsert_job(source)
     return RedirectResponse(f"/sources/{source_id}", status_code=302)

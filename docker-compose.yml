@@ -10,6 +10,9 @@ services:
     # or session cookies can be forged.
     environment:
       CHRONOKEEP_SECRET_KEY: ${CHRONOKEEP_SECRET_KEY:?set CHRONOKEEP_SECRET_KEY in .env — openssl rand -hex 32}
+      # Backup schedules run in this timezone. Defaults to UTC; set TZ in .env to
+      # your zone (e.g. Europe/Berlin) so "0 2 * * *" means 02:00 your time.
+      TZ: ${TZ:-UTC}
     ports:
       - "8080:8080"          # for a public setup, don't publish this — see deploy/public/
     volumes:

@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import shutil
-from datetime import datetime
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ... import scheduler
+from ... import schedule, scheduler
 from ...config import get_settings
 from ...db import get_db
 from ...engine import rotation, runner, ssh
@@ -63,33 +63,9 @@ def _progress_fragment(request: Request, run, poll_url: str):
 
 
 
-def _health(source: Source, last: BackupRun | None) -> tuple[str, str]:
-    """(state, label) where state ∈ healthy|running|overdue|failed|idle."""
-    if not source.enabled:
-        return "idle", "disabled"
-    if last is None:
-        return "idle", "no runs yet"
-    if last.status == RunStatus.running:
-        return "running", "running"
-    if last.status == RunStatus.failed:
-        return "failed", "failed"
-    if last.status == RunStatus.aborted:
-        return "idle", "aborted"
-    if last.status == RunStatus.partial:
-        return "overdue", "partial"
-    # success: overdue if we've sailed past the previous scheduled fire
-    try:
-        from croniter import croniter
-
-        prev_fire = croniter(source.schedule_cron, datetime.utcnow()).get_prev(datetime)
-        started = last.started_at
-        if started.tzinfo is not None:
-            started = started.replace(tzinfo=None)
-        if started < prev_fire:
-            return "overdue", "overdue"
-    except Exception:  # noqa: BLE001
-        pass
-    return "healthy", "healthy"
+# Fleet-health states, in triage order (most-urgent first) — drives the chip row
+# and the default status sort. See chronokeep.schedule.health_of.
+FLEET_STATES = ("failed", "overdue", "aborted", "running", "pending", "healthy", "disabled")
 
 
 @router.get("/", response_class=HTMLResponse)
@@ -120,13 +96,15 @@ def dashboard(request: Request, user=Depends(require_user), db: Session = Depend
         ).all()
     )
 
+    now = datetime.now(UTC)
     rows = []
-    summary = {"fresh": 0, "run": 0, "warn": 0, "fail": 0, "idle": 0}
+    summary = dict.fromkeys(FLEET_STATES, 0)
     total_used = 0
     for s in sources:
         last = last_by_src.get(s.id)
         snaps = len(rotation.list_snapshots(get_settings().storage_dir / s.dest_subdir))
-        state, label = _health(s, last)
+        health, label = schedule.health_of(s, last, now)
+        state = health.value
         running = state == "running"
         if s.storage_bytes:
             total_used += s.storage_bytes
@@ -135,7 +113,7 @@ def dashboard(request: Request, user=Depends(require_user), db: Session = Depend
             {
                 "source": s,
                 "last": last,
-                "next": scheduler.next_run_time(s.id),
+                "next": schedule.next_fire(s.schedule_cron, now),
                 "snapshots": snaps,
                 "state": state,
                 "label": label,
@@ -147,10 +125,7 @@ def dashboard(request: Request, user=Depends(require_user), db: Session = Depend
                 "ok_epoch": int(ok_ts.timestamp()) if ok_ts else 0,
             }
         )
-        key = {"healthy": "fresh", "running": "run", "overdue": "warn", "failed": "fail"}.get(
-            state, "idle"
-        )
-        summary[key] += 1
+        summary[state] += 1
 
     try:
         du = shutil.disk_usage(get_settings().storage_dir)
@@ -175,6 +150,7 @@ def dashboard(request: Request, user=Depends(require_user), db: Session = Depend
             "rows": rows,
             "recent": recent,
             "fleet_sum": summary,
+            "fleet_states": FLEET_STATES,
             "total_used": total_used,
             "disk": disk,
             "active": "dashboard",
@@ -204,7 +180,8 @@ def source_detail(
     root = get_settings().storage_dir / source.dest_subdir
     snapshots = rotation.list_snapshots(root)
     last = runs[0] if runs else None
-    state, label = _health(source, last)
+    health, label = schedule.health_of(source, last, datetime.now(UTC))
+    state = health.value
     # Show the live-progress strip while a run is active, or just queued (the
     # run row may not exist yet right after "Run now").
     show_progress = (
@@ -227,7 +204,7 @@ def source_detail(
             "source": source,
             "runs": runs,
             "snapshots": snapshots,
-            "next": scheduler.next_run_time(source_id),
+            "next": schedule.next_fire(source.schedule_cron, datetime.now(UTC)),
             "used": used,
             "dedup": dedup,
             "state": state,

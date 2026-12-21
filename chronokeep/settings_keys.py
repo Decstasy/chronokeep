@@ -28,10 +28,14 @@ class SettingKey:
 
 
 def _cron(v: object) -> str:
-    from croniter import croniter
+    # Validate with the SAME parser the scheduler uses (APScheduler's CronTrigger,
+    # exactly 5 fields) so "accepted at any level" always means "schedulable".
+    # croniter is more permissive (it accepts @daily, 6-field, …) and would let an
+    # org/group value through that then silently fails to schedule every host.
+    from .schedule import is_valid_cron
 
     s = str(v).strip()
-    if not croniter.is_valid(s):
+    if not is_valid_cron(s):
         raise ValueError(f"invalid cron expression: {s!r}")
     return s
 

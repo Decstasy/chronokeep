@@ -1,6 +1,6 @@
 {# --- state → class / label ---------------------------------------- #}
 {% macro state_class(state) -%}
-{{ {"healthy":"s-fresh","running":"s-run","overdue":"s-warn","failed":"s-fail"}.get(state, "s-idle") }}
+{{ {"healthy":"s-fresh","running":"s-run","overdue":"s-warn","failed":"s-fail","aborted":"s-abort","pending":"s-idle","disabled":"s-off"}.get(state, "s-idle") }}
 {%- endmacro %}
 
 {% macro state_pip(state, label) -%}
@@ -10,8 +10,8 @@
 {# map a run status enum straight to a pip #}
 {% macro run_pip(status) -%}
 {% set s = status.value if status else "none" %}
-{% set m = {"success":"healthy","running":"running","partial":"overdue","failed":"failed","aborted":"idle"} %}
-{{ state_pip(m.get(s, "idle"), s if s != "none" else "—") }}
+{% set m = {"success":"healthy","running":"running","partial":"overdue","failed":"failed","aborted":"aborted"} %}
+{{ state_pip(m.get(s, "pending"), s if s != "none" else "—") }}
 {%- endmacro %}
 
 {% macro duration(run) -%}

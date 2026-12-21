@@ -32,10 +32,11 @@
     </nav>
     {% if fleet_sum %}
     <div class="fleet-sum">
-      {% if fleet_sum.fresh %}<span class="stat"><span class="dot s-fresh"></span>{{ fleet_sum.fresh }} healthy</span>{% endif %}
-      {% if fleet_sum.run %}<span class="stat"><span class="dot s-run pulse"></span>{{ fleet_sum.run }} running</span>{% endif %}
-      {% if fleet_sum.warn %}<span class="stat"><span class="dot s-warn"></span>{{ fleet_sum.warn }} overdue</span>{% endif %}
-      {% if fleet_sum.fail %}<span class="stat"><span class="dot s-fail"></span>{{ fleet_sum.fail }} failed</span>{% endif %}
+      {% if fleet_sum.healthy %}<span class="stat"><span class="dot s-fresh"></span>{{ fleet_sum.healthy }} healthy</span>{% endif %}
+      {% if fleet_sum.running %}<span class="stat"><span class="dot s-run pulse"></span>{{ fleet_sum.running }} running</span>{% endif %}
+      {% if fleet_sum.overdue %}<span class="stat"><span class="dot s-warn"></span>{{ fleet_sum.overdue }} overdue</span>{% endif %}
+      {% if fleet_sum.failed %}<span class="stat"><span class="dot s-fail"></span>{{ fleet_sum.failed }} failed</span>{% endif %}
+      {% if fleet_sum.aborted %}<span class="stat"><span class="dot s-abort"></span>{{ fleet_sum.aborted }} aborted</span>{% endif %}
     </div>
     {% endif %}
     <div class="spacer"></div>

@@ -5,6 +5,8 @@
   <a href="{{ '/sources/%d'|format(s.id) if s else '/' }}" class="eyebrow">← Back</a>
   <h1 class="page" style="margin-bottom:22px">{{ "Edit source" if s else "Add source" }}</h1>
 
+  {% if error %}<div class="notice bad" style="margin-bottom:18px">{{ error }}</div>{% endif %}
+
   <form id="srcform" method="post" action="{{ '/sources/%d'|format(s.id) if s else '/sources' }}" class="stack">
 
     <section class="panel form-sect">

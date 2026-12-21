@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC
 from pathlib import Path
 
 from fastapi import Depends, HTTPException, Request, status
@@ -39,9 +40,26 @@ def _group(n: int | None) -> str:
     return f"{n:,}"
 
 
+def _localtime(dt, fmt: str = "%b %d · %H:%M") -> str:
+    """Render a datetime in the server's local timezone.
+
+    Run timestamps are stored UTC-naive and schedules are evaluated in local
+    time, so every displayed time is normalized to local here — one place, so
+    "next run" and "last run" always read in the same clock the user set.
+    """
+    if dt is None:
+        return "—"
+
+    from ..schedule import local_tz
+
+    aware = dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt
+    return aware.astimezone(local_tz()).strftime(fmt)
+
+
 templates.env.filters["filesizeformat_bin"] = _fmt_bytes
 templates.env.filters["rate"] = _fmt_rate
 templates.env.filters["intgroup"] = _group
+templates.env.filters["localtime"] = _localtime
 
 
 def current_user(request: Request, db: Session = Depends(get_db)) -> User | None:

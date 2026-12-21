@@ -2,7 +2,6 @@
 {% import "macros.html" as m %}
 {% block content %}
 
-{% set chips = [("healthy","fresh","healthy"),("running","run","running"),("overdue","warn","overdue"),("failed","fail","failed"),("idle","idle","idle")] %}
 <div class="row-between">
   <div>
     <div class="eyebrow">Backup fleet</div>
@@ -27,9 +26,9 @@
     {% endif %}
   </div>
   <div class="chips">
-    {% for state, key, _lbl in chips %}
-    <a href="/?state={{ state }}" data-chip="{{ state }}" class="chip {{ m.state_class(state) }}{{ ' zero' if fleet_sum[key] == 0 }}">
-      <b>{{ fleet_sum[key] }}</b> {{ state }}
+    {% for state in fleet_states %}
+    <a href="/?state={{ state }}" data-chip="{{ state }}" class="chip {{ m.state_class(state) }}{{ ' zero' if fleet_sum[state] == 0 }}">
+      <b>{{ fleet_sum[state] }}</b> {{ state }}
     </a>
     {% endfor %}
   </div>
@@ -64,7 +63,7 @@
     </div>
     <div class="fleet-right">
       {{ m.state_pip(r.state, r.label) }}
-      <span class="kv">{{ r.used|filesizeformat_bin }} · next <b>{{ r.next.strftime('%b %d · %H:%M') if r.next else '—' }}</b></span>
+      <span class="kv">{{ r.used|filesizeformat_bin }} · next <b>{{ r.next|localtime('%b %d · %H:%M') }}</b></span>
     </div>
 
     <div class="fleet-ribbon">
@@ -74,7 +73,7 @@
         <span>
           <span class="mono">{{ r.filled }}/{{ r.total }}</span> kept
           {%- if r.last and r.last.bytes_transferred is not none %} · last <span class="mono">{{ r.last.bytes_transferred|filesizeformat_bin }}</span>{% endif %}
-          {%- if r.last %} · <span class="mono">{{ r.last.started_at.strftime('%b %d %H:%M') }}</span>{% endif %}
+          {%- if r.last %} · <span class="mono">{{ r.last.started_at|localtime('%b %d %H:%M') }}</span>{% endif %}
         </span>
         <span>newest</span>
       </div>
@@ -95,7 +94,7 @@
     <tbody>
       {% for run in recent %}
       <tr onclick="location.href='/runs/{{ run.id }}'">
-        <td class="mono">{{ run.started_at.strftime('%Y-%m-%d %H:%M') }}</td>
+        <td class="mono">{{ run.started_at|localtime('%Y-%m-%d %H:%M') }}</td>
         <td>{{ run.source.name }}</td>
         <td>{{ m.run_pip(run.status) }}</td>
         <td class="mono">{{ run.snapshot_name or '—' }}</td>

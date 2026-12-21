@@ -7,7 +7,7 @@
   <div class="fleet-id">
     <a href="/sources/{{ run.source_id }}" class="eyebrow">← {{ run.source.name }}</a>
     <span class="name" style="font-size:var(--t-lg);margin-top:2px">Run #{{ run.id }}</span>
-    <div class="eyebrow mono">{{ run.trigger.value }} · exit {{ run.rsync_exit_code if run.rsync_exit_code is not none else '—' }} · {{ run.started_at.strftime('%Y-%m-%d %H:%M') }}</div>
+    <div class="eyebrow mono">{{ run.trigger.value }} · exit {{ run.rsync_exit_code if run.rsync_exit_code is not none else '—' }} · {{ run.started_at|localtime('%Y-%m-%d %H:%M') }}</div>
   </div>
   <div style="display:flex;gap:12px;align-items:center">
     {{ m.run_pip(run.status) }}

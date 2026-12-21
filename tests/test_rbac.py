@@ -150,6 +150,40 @@ def test_org_admin_may_create_in_own_org_only(world):
     assert r.status_code == 403
 
 
+def test_invalid_cron_is_rejected_not_silently_saved(world):
+    # The real bug: '1 40 * * *' (hour 40) was accepted by the form and then
+    # silently dropped by the scheduler, so the source never ran.
+    c = _login("a_admin")
+    before = _login("superadmin").get("/").text.count("fleet-row")
+    r = c.post(
+        "/sources",
+        data={
+            "name": "bad-cron",
+            "ssh_host": "n.internal",
+            "organization_id": str(world["org_a"]),
+            "schedule_cron": "1 40 * * *",
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 400
+    assert "cron" in r.text.lower()
+    after = _login("superadmin").get("/").text.count("fleet-row")
+    assert after == before  # nothing was created
+
+    # a valid cron still creates the source
+    r = c.post(
+        "/sources",
+        data={
+            "name": "good-cron",
+            "ssh_host": "n.internal",
+            "organization_id": str(world["org_a"]),
+            "schedule_cron": "30 1 * * *",
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 302
+
+
 # --- restore destination restriction ------------------------------------------
 
 
