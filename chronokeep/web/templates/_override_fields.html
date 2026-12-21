@@ -1,0 +1,22 @@
+{# Inheritable settings for an org or group. Blank / "inherit" means this level
+   sets no override and the value falls through to the parent level. #}
+<div class="stack">
+{% for k in KEYS %}
+  {% if (not k.privileged) or is_global %}
+  <div class="field" style="margin:0">
+    <label>{{ k.name.replace('_', ' ')|capitalize }}{% if k.privileged %} <span class="hint" style="display:inline">· admin-only</span>{% endif %}</label>
+    {% if k.kind == 'bool' %}
+      <select name="{{ k.name }}">
+        <option value="" {{ 'selected' if k.name not in overrides }}>inherit</option>
+        <option value="on" {{ 'selected' if overrides.get(k.name) == true }}>on</option>
+        <option value="off" {{ 'selected' if overrides.get(k.name) == false }}>off</option>
+      </select>
+    {% elif k.name in ['include_paths', 'exclude_patterns', 'extra_rsync_args'] %}
+      <textarea name="{{ k.name }}" rows="2" class="mono" placeholder="inherit">{{ overrides.get(k.name, [])|join('\n') }}</textarea>
+    {% else %}
+      <input name="{{ k.name }}" class="mono" value="{{ overrides.get(k.name, '') }}" placeholder="inherit (parent value)">
+    {% endif %}
+  </div>
+  {% endif %}
+{% endfor %}
+</div>

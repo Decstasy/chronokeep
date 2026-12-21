@@ -38,6 +38,12 @@ more than one.
   dry-run by default.
 - ⚙️ **Global + per-source SSH options** — set default `ssh -o` options once and
   override them per host; tune run-log retention from a Settings page.
+- 🏢 **Organizations, nested groups & roles** — group hosts into organizations
+  and arbitrarily nested groups; SSH/rsync settings inherit org → group → host
+  (most-specific wins, blank = inherit). Scoped **RBAC** (admin / operator /
+  viewer, per organization or global) governs every route; one tenant can't see
+  or touch another's hosts, and code-execution settings (hooks, `rsh`, proxy
+  commands) stay global-admin-only.
 - 🔐 **Pluggable auth** — local Argon2 users and LDAP.
 - 🔑 **Per-host SSH keys, encrypted at rest** — each source gets its own
   generated ed25519 keypair; private keys and passwords are stored
@@ -93,11 +99,20 @@ chronokeep serve         # web admin + scheduler on :8080
 
 Schema migrations are applied automatically on start (and a pre-Alembic
 database is bridged in place — no wipe needed). Migrations only move forward,
-so **back up `data/chronokeep.db` before upgrading** to a new version:
+so **back up the database before upgrading** to a new version. The DB runs in
+WAL mode, so copy the sidecar files too (or checkpoint first) — a copy of just
+`chronokeep.db` can be stale:
 
 ```bash
-cp data/chronokeep.db data/chronokeep.db.bak      # then pull/redeploy
+# with the app stopped:
+sqlite3 data/chronokeep.db "PRAGMA wal_checkpoint(TRUNCATE);"   # fold the WAL in
+cp data/chronokeep.db data/chronokeep.db.bak                    # then pull/redeploy
 ```
+
+Upgrading an older install to the organizations/RBAC release applies several
+migrations on first start (the org/group tables, nested groups, per-org host
+names). Existing hosts land in a **Default** organization, and your first admin
+keeps full access — nothing else changes until you create more orgs or users.
 
 ---
 
@@ -263,11 +278,11 @@ layout, and how to make common changes.
 
 ## Roadmap
 
-Groundwork is in place for **organizations / groups / hosts** with inheritable
-SSH and rsync settings (most-specific wins) and a scoped **role-based access**
-model (admin / operator / viewer). These are not user-facing yet — today
-Chronokeep runs as a single-admin tool and every source lives under one default
-organization. Broader Vault-backed source secrets are also planned.
+**Organizations, nested groups and scoped roles** are live — manage them from
+**Organizations** and **Users** in the top bar (see the Features list above).
+Still on the list: broader Vault-backed source secrets, and a per-field
+inherit/override toggle for the two settings the host form can't yet express as
+a clean tri-state (`include_paths` and the privileged `extra_*` keys).
 
 ---
 

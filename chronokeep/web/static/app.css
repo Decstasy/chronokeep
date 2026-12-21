@@ -431,3 +431,8 @@ pre.term.short { max-height: 13rem; }
   * { transition: none !important; }
 }
 :focus-visible { outline: 2px solid var(--brass-2); outline-offset: 2px; }
+
+/* small inline badge + text-button, used in the users/roles admin */
+.pill{display:inline-block;font-size:var(--t-xs);letter-spacing:.04em;padding:1px 8px;border:1px solid var(--line);border-radius:999px;vertical-align:middle}
+.linkish{font:inherit;background:none;border:0;cursor:pointer;color:var(--faint)}
+.linkish:hover{color:var(--ink)}

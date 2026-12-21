@@ -111,7 +111,26 @@ def source(i, name, user, host, port, enabled, retention, cron):
     )
 
 
-user = NS(username="dj", display_name="DJ", is_admin=True)
+user = NS(
+    username="dj", display_name="DJ", is_admin=True,
+    role_label="administrator", can_create_sources=True,
+)
+
+# Org/group picker + inheritance fixtures for the source form.
+from chronokeep.settings_keys import DEFAULTS as _DEFAULTS  # noqa: E402
+
+
+def _grp(gid, name, org_id, parent=None):
+    g = NS(id=gid, name=name, org_id=org_id, parent_id=(parent.id if parent else None))
+    chain = ([parent] if parent else []) + [g]
+    g.ancestor_chain = lambda chain=chain: chain
+    return g
+
+
+_orgs_fx = [NS(id=1, name="Acme")]
+_g_infra = _grp(1, "Infra", 1)
+_groups_fx = [_g_infra, _grp(2, "Databases", 1, _g_infra)]
+_form_ctx = dict(orgs=_orgs_fx, groups=_groups_fx, raw={}, inherited=dict(_DEFAULTS))
 srcs = [
     source(1, "acme-web-01", "backup", "web01.acme.internal", 22, True, 7, "0 2 * * *"),
     source(2, "postgres-primary", "root", "db.acme.internal", 22, True, 14, "0 */6 * * *"),
@@ -269,8 +288,10 @@ pages = {
         authorized_line="restrict " + srcs[0].ssh_public_key,
         filled=7,
         total=7,
+        can_run=True,
+        can_edit=True,
     ),
-    "source_form.html": dict(user=user, source=None, AuthMethod=AuthMethod),
+    "source_form.html": dict(user=user, source=None, AuthMethod=AuthMethod, **_form_ctx),
     "run_detail.html": dict(
         user=user,
         run=run(
@@ -285,6 +306,7 @@ pages = {
             "2026-12-12T020000",
             log=sample_log,
         ),
+        can_run=True,
     ),
     "restore.html": dict(
         user=user,
@@ -308,9 +330,9 @@ extras = [
         next=now + timedelta(hours=4), used=3_900_000_000, dedup=8.9,
         state="running", label="running", last=last[1],
         public_key=srcs[1].ssh_public_key, authorized_line="restrict " + srcs[1].ssh_public_key,
-        filled=11, total=14,
+        filled=11, total=14, can_run=True, can_edit=True,
     )),
-    ("form_edit.html", "source_form.html", dict(user=user, source=srcs[2], AuthMethod=AuthMethod)),
+    ("form_edit.html", "source_form.html", dict(user=user, source=srcs[2], AuthMethod=AuthMethod, **_form_ctx)),
 ]
 
 for name, ctx in pages.items():

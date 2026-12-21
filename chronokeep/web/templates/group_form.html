@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block content %}
+<div style="max-width:820px;margin:0 auto">
+  <a href="/orgs/{{ group.org_id }}" class="eyebrow">← Organization</a>
+  <h1 class="page" style="margin-bottom:6px">{{ group.name }}</h1>
+  <p class="hint mono" style="margin:0 0 20px">{{ hosts_here }} host{{ '' if hosts_here == 1 else 's' }} · {{ children }} child group{{ '' if children == 1 else 's' }}</p>
+
+  <form method="post" action="/groups/{{ group.id }}" class="stack">
+    <section class="panel form-sect">
+      <h3>Group</h3>
+      <div class="grid2">
+        <div class="field" style="margin:0"><label>Name</label><input name="name" value="{{ group.name }}" required></div>
+        <div class="field" style="margin:0">
+          <label>Parent group</label>
+          <select name="parent_id">
+            <option value="">— top level —</option>
+            {% for p in parents %}<option value="{{ p.id }}" {{ 'selected' if group.parent_id == p.id }}>{{ p.name }}</option>{% endfor %}
+          </select>
+          <p class="hint">A group's own and nested hosts inherit its settings. The group's descendants are hidden here — you can't nest a group under itself.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel form-sect">
+      <h3>Inherited settings</h3>
+      <p class="hint" style="margin:-6px 0 14px">These override the organization for hosts in this group (and its child groups). A host can still override them itself.</p>
+      {% include "_override_fields.html" %}
+    </section>
+    <div><button class="btn btn-primary">Save group</button></div>
+  </form>
+
+  <div class="row-between" style="margin-top:18px">
+    {% if children or hosts_here %}
+    <span class="hint" style="margin:0">Move its hosts and child groups elsewhere before deleting.</span>
+    <button class="btn btn-sm btn-ghost" disabled>Delete group</button>
+    {% else %}
+    <span class="hint" style="margin:0">This group is empty and can be removed.</span>
+    <form method="post" action="/groups/{{ group.id }}/delete" data-confirm="Delete group {{ group.name }}?" onsubmit="return confirm(this.dataset.confirm)">
+      <button class="btn btn-sm btn-danger">Delete group</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

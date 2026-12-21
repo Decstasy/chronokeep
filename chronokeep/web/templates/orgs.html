@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="row-between" style="align-items:flex-end;margin-bottom:22px">
+  <div>
+    <div class="eyebrow">Access &amp; inheritance</div>
+    <h1 class="page" style="margin:0">Organizations</h1>
+  </div>
+  {% if is_global %}
+  <form method="post" action="/orgs" style="display:flex;gap:8px">
+    <input name="name" placeholder="New organization name" required style="width:220px">
+    <button class="btn btn-primary">Create</button>
+  </form>
+  {% endif %}
+</div>
+
+{% if not cards %}
+<div class="panel" style="padding:28px;text-align:center;color:var(--faint)">No organizations you can administer.</div>
+{% endif %}
+
+{% for c in cards %}
+<div class="panel" style="padding:20px 22px;margin-bottom:16px">
+  <div class="row-between">
+    <h2 class="sect" style="margin:0"><a href="/orgs/{{ c.org.id }}" style="color:inherit">{{ c.org.name }}</a></h2>
+    <span class="hint" style="margin:0">{{ c.hosts }} host{{ '' if c.hosts == 1 else 's' }} · {{ c.forest|length }} group{{ '' if c.forest|length == 1 else 's' }}</span>
+  </div>
+
+  {% if c.forest %}
+  <div class="grouptree" style="margin-top:12px">
+    {% for g, depth in c.forest %}
+    <div class="row-between" style="padding:5px 0;border-top:1px solid var(--line)">
+      <a href="/groups/{{ g.id }}" class="mono" style="padding-left:{{ depth * 22 }}px;color:var(--ink)">
+        {{ '└ ' if depth else '' }}{{ g.name }}
+      </a>
+      <span class="hint mono" style="margin:0">{{ c.counts.get(g.id, 0) }} host{{ '' if c.counts.get(g.id, 0) == 1 else 's' }}</span>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <div class="row-between" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line)">
+    <span class="hint mono" style="margin:0">{{ c.ungrouped }} ungrouped host{{ '' if c.ungrouped == 1 else 's' }}</span>
+    <a href="/orgs/{{ c.org.id }}" class="btn btn-sm btn-ghost">Settings &amp; groups →</a>
+  </div>
+</div>
+{% endfor %}
+{% endblock %}

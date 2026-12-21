@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="row-between" style="align-items:flex-end;margin-bottom:20px">
+  <div>
+    <div class="eyebrow">Access control</div>
+    <h1 class="page" style="margin:0">Users &amp; roles</h1>
+  </div>
+</div>
+
+<section class="panel form-sect" style="margin-bottom:20px">
+  <h3>Add a local user</h3>
+  <form method="post" action="/users" style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">
+    <div class="field" style="margin:0"><label>Username</label><input name="username" required></div>
+    <div class="field" style="margin:0"><label>Password</label><input name="password" type="password" autocomplete="new-password" required minlength="8"></div>
+    <label class="check" style="margin:0 6px 8px"><input type="checkbox" name="is_admin"> Global admin</label>
+    <button class="btn btn-primary">Create user</button>
+  </form>
+</section>
+
+{% for u in users %}
+<div class="panel" style="padding:18px 20px;margin-bottom:14px">
+  <div class="row-between">
+    <div>
+      <b style="font-size:var(--t-base)">{{ u.display_name or u.username }}</b>
+      <span class="hint mono" style="margin:0 0 0 6px">{{ u.username }}</span>
+      {% if u.is_admin %}<span class="pill" style="margin-left:8px;color:var(--brass-2)">administrator</span>{% endif %}
+      {% if not u.is_active %}<span class="pill" style="margin-left:6px;color:var(--fail)">disabled</span>{% endif %}
+      {% if u.auth_source.value == 'ldap' %}<span class="pill" style="margin-left:6px;color:var(--faint)">LDAP</span>{% endif %}
+    </div>
+    <div style="display:flex;gap:8px">
+      {% if u.auth_source.value != 'ldap' %}
+      <form method="post" action="/users/{{ u.id }}/admin"><button class="btn btn-sm btn-ghost">{{ 'Revoke admin' if u.is_admin else 'Make admin' }}</button></form>
+      {% endif %}
+      {% if u.id != me %}
+      <form method="post" action="/users/{{ u.id }}/active"><button class="btn btn-sm btn-ghost">{{ 'Disable' if u.is_active else 'Enable' }}</button></form>
+      <form method="post" action="/users/{{ u.id }}/delete" data-confirm="Delete {{ u.username }}? Their role grants are removed." onsubmit="return confirm(this.dataset.confirm)"><button class="btn btn-sm btn-danger">Delete</button></form>
+      {% endif %}
+    </div>
+  </div>
+
+  <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line)">
+    {% if u.is_admin %}
+    <p class="hint" style="margin:0">Global administrator — full access to every organization.</p>
+    {% else %}
+    <div class="stack" style="gap:6px">
+      {% for m in u.memberships %}
+      <div class="row-between" style="padding:2px 0">
+        <span class="mono">{{ m.role.value }} · {{ org_name.get(m.org_id, 'all organizations') if m.org_id else 'all organizations' }}</span>
+        <form method="post" action="/users/{{ u.id }}/memberships/{{ m.id }}/delete"><button class="linkish" style="background:none;border:0;color:var(--faint);cursor:pointer">remove</button></form>
+      </div>
+      {% else %}
+      <p class="hint" style="margin:0">No roles yet — this user can sign in but sees nothing.</p>
+      {% endfor %}
+
+      <form method="post" action="/users/{{ u.id }}/memberships" style="display:flex;gap:8px;align-items:flex-end;margin-top:8px">
+        <div class="field" style="margin:0"><label>Role</label>
+          <select name="role">{% for r in roles %}<option value="{{ r }}">{{ r }}</option>{% endfor %}</select>
+        </div>
+        <div class="field" style="margin:0"><label>Scope</label>
+          <select name="org_id">
+            <option value="">All organizations</option>
+            {% for o in orgs %}<option value="{{ o.id }}">{{ o.name }}</option>{% endfor %}
+          </select>
+        </div>
+        <button class="btn btn-sm">Grant</button>
+      </form>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endfor %}
+{% endblock %}

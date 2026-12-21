@@ -3,6 +3,8 @@ route-coverage guard so a future route can't silently skip the choke point."""
 
 from __future__ import annotations
 
+import re
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -227,9 +229,10 @@ def test_every_route_rejects_anonymous_access(world):
         methods = route.methods
         if path in public or path.startswith("/static"):
             continue
-        url = path.replace("{source_id:int}", str(world["A"])).replace(
-            "{run_id:int}", "1"
-        )
+        # substitute the real source id so source routes resolve, then fill any
+        # other path param with 1 — and fail if a param was left unsubstituted.
+        url = re.sub(r"\{[^}]+\}", "1", path.replace("{source_id:int}", str(world["A"])))
+        assert "{" not in url, f"unsubstituted path param in {path}"
         for method in methods - {"HEAD", "OPTIONS"}:
             resp = anon.request(method, url, follow_redirects=False)
             assert resp.status_code in (302, 303, 401, 403, 404), (

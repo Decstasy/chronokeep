@@ -39,6 +39,16 @@ def _slugify(name: str) -> str:
     return slug or "source"
 
 
+def _unique_value(db: Session, column, base: str) -> str:
+    """``base``, suffixed -2, -3, … until no source uses that value for ``column``."""
+    base = base or "source"
+    candidate, n = base, 1
+    while db.scalar(select(Source.id).where(column == candidate)):
+        n += 1
+        candidate = f"{base}-{n}"
+    return candidate
+
+
 def _lines(text: str) -> list[str]:
     return [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
 
@@ -114,7 +124,16 @@ def _apply_form(source: Source, form: dict, *, is_global_admin: bool) -> None:
     _set_inherited(source, "ssh_user", (form.get("ssh_user") or "root").strip())
     _set_inherited(source, "include_paths", _lines(form.get("include_paths", "")))
     _set_inherited(source, "exclude_patterns", _lines(form.get("exclude_patterns", "")))
-    _set_inherited(source, "one_file_system", form.get("one_file_system") == "on")
+    # one_file_system is a genuine tri-state (inherit / on / off): an explicit
+    # "off" must be able to override an inherited "on", so it can't go through
+    # _set_inherited (which would treat off == default and clear the override).
+    ofs = form.get("one_file_system", "")
+    if ofs == "on":
+        source.set_override("one_file_system", True)
+    elif ofs == "off":
+        source.set_override("one_file_system", False)
+    else:
+        source.clear_override("one_file_system")
     _set_inherited(source, "retention", max(1, int(form.get("retention") or 7)))
     _set_inherited(source, "schedule_cron", (form.get("schedule_cron") or "0 2 * * *").strip())
     _set_inherited(source, "bandwidth_limit_kbps", bw)
@@ -129,12 +148,49 @@ def _apply_form(source: Source, form: dict, *, is_global_admin: bool) -> None:
         _set_inherited(source, "post_hook", (form.get("post_hook") or "").strip() or None)
 
 
+def _form_context(db: Session, user, source) -> dict:
+    """Orgs/groups the user may pick from, plus the inherited (host-layer-removed)
+    effective settings so the form can show them as placeholders — the host
+    fields then display the *raw* override (blank = inherit), not the resolved
+    value, so saving a host in a group no longer silently pins the group's value."""
+    from ...settings_resolve import _global_layer, resolve
+
+    allowed = admin_org_ids(user)  # None = global admin (any org)
+    oq = select(Organization).order_by(Organization.name)
+    gq = select(Group).order_by(Group.name)
+    if allowed is not None:
+        oq = oq.where(Organization.id.in_(allowed or {-1}))
+        gq = gq.where(Group.org_id.in_(allowed or {-1}))
+    orgs = db.execute(oq).scalars().all()
+    groups = db.execute(gq).scalars().all()
+
+    if source is not None and source.id is not None:
+        org_settings = source.organization.settings_json if source.organization else None
+        chain = (
+            [g.settings_json for g in source.group.ancestor_chain()] if source.group else []
+        )
+        inherited = resolve({}, org=org_settings, groups=chain, global_overrides=_global_layer())
+        raw = source.settings_json or {}
+    else:
+        inherited = resolve({}, global_overrides=_global_layer())
+        raw = {}
+    return {"orgs": orgs, "groups": groups, "inherited": inherited, "raw": raw}
+
+
 @router.get("/sources/new", response_class=HTMLResponse)
-def new_source(request: Request, user=Depends(require_any_admin)):
+def new_source(
+    request: Request, user=Depends(require_any_admin), db: Session = Depends(get_db)
+):
     return templates.TemplateResponse(
         request,
         "source_form.html",
-        {"request": request, "user": user, "source": None, "AuthMethod": AuthMethod},
+        {
+            "request": request,
+            "user": user,
+            "source": None,
+            "AuthMethod": AuthMethod,
+            **_form_context(db, user, None),
+        },
     )
 
 
@@ -151,10 +207,13 @@ async def create_source(
     group_id = int(gid) if gid else None
     _check_group(db, group_id, org_id)
     source = Source(slug="")
-    source.slug = _slugify(form["name"])
+    source.slug = _unique_value(db, Source.slug, _slugify(form["name"]))
     source.organization_id = org_id
     source.group_id = group_id
     _apply_form(source, form, is_global_admin=user.is_admin)
+    # dest_subdir is the on-disk path; keep it unique across orgs so no two
+    # sources ever share (and recycle/restore) the same directory.
+    source.dest_subdir = _unique_value(db, Source.dest_subdir, source.dest_subdir)
     db.add(source)
     db.commit()
     scheduler.upsert_job(source)
@@ -172,7 +231,13 @@ def edit_source(
     return templates.TemplateResponse(
         request,
         "source_form.html",
-        {"request": request, "user": user, "source": source, "AuthMethod": AuthMethod},
+        {
+            "request": request,
+            "user": user,
+            "source": source,
+            "AuthMethod": AuthMethod,
+            **_form_context(db, user, source),
+        },
     )
 
 

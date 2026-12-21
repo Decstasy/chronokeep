@@ -26,6 +26,8 @@
     <nav class="nav">
       <a href="/" class="{{ 'active' if active == 'dashboard' }}">Fleet</a>
       {% if user.can_create_sources %}<a href="/sources/new" class="{{ 'active' if active == 'new' }}">Add source</a>{% endif %}
+      {% if user.can_create_sources %}<a href="/orgs" class="{{ 'active' if active == 'orgs' }}">Organizations</a>{% endif %}
+      {% if user.is_admin %}<a href="/users" class="{{ 'active' if active == 'users' }}">Users</a>{% endif %}
       {% if user.is_admin %}<a href="/settings" class="{{ 'active' if active == 'settings' }}">Settings</a>{% endif %}
     </nav>
     {% if fleet_sum %}

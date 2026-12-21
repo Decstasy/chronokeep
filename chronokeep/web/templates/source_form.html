@@ -8,6 +8,26 @@
   <form id="srcform" method="post" action="{{ '/sources/%d'|format(s.id) if s else '/sources' }}" class="stack">
 
     <section class="panel form-sect">
+      <h3>Placement</h3>
+      <div class="grid2">
+        <div class="field" style="margin:0">
+          <label>Organization</label>
+          <select name="organization_id" data-org-select>
+            {% for o in orgs %}<option value="{{ o.id }}" {{ 'selected' if s and s.organization_id == o.id }}>{{ o.name }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="field" style="margin:0">
+          <label>Group — optional</label>
+          <select name="group_id" data-group-select>
+            <option value="">— none (org defaults) —</option>
+            {% for g in groups %}<option value="{{ g.id }}" data-org="{{ g.org_id }}" {{ 'selected' if s and s.group_id == g.id }}>{{ g.ancestor_chain()|map(attribute='name')|join(' / ') }}</option>{% endfor %}
+          </select>
+          <p class="hint" style="margin-bottom:0">Settings fall through org → group → host. Leave a field below blank to inherit it.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel form-sect">
       <h3>Transport</h3>
       <div class="grid2">
         <div class="field"><label>Name</label><input name="name" value="{{ s.name if s else '' }}" data-mirror-src required></div>
@@ -15,10 +35,10 @@
       </div>
       <div class="grid3">
         <div class="field" style="grid-column:span 2"><label>SSH host</label><input name="ssh_host" value="{{ s.ssh_host if s else '' }}" placeholder="web01.example.com" data-mirror-dst required></div>
-        <div class="field"><label>Port</label><input name="ssh_port" type="number" value="{{ s.ssh_port if s else 22 }}"></div>
+        <div class="field"><label>Port</label><input name="ssh_port" type="number" value="{{ raw.get('ssh_port', '') }}" placeholder="inherit ({{ inherited.ssh_port }})"></div>
       </div>
       <div class="grid2">
-        <div class="field"><label>SSH user</label><input name="ssh_user" value="{{ s.ssh_user if s else 'root' }}"></div>
+        <div class="field"><label>SSH user</label><input name="ssh_user" value="{{ raw.get('ssh_user', '') }}" placeholder="inherit ({{ inherited.ssh_user }})"></div>
         <div class="field">
           <label>Auth method</label>
           <select name="auth_method" data-auth-select>
@@ -55,11 +75,11 @@
       <h3>What to back up</h3>
       <div class="field">
         <label>Include paths — one per line</label>
-        <textarea name="include_paths" rows="4" class="mono" placeholder="/etc&#10;/var/www&#10;/home">{{ s.include_paths|join('\n') if s else '' }}</textarea>
+        <textarea name="include_paths" rows="4" class="mono" placeholder="/etc&#10;/var/www&#10;/home">{{ raw.get('include_paths', [])|join('\n') }}</textarea>
       </div>
       <div class="field" style="margin-bottom:0">
         <label>Exclude patterns — one per line</label>
-        <textarea name="exclude_patterns" rows="3" class="mono" placeholder="*.tmp&#10;/var/www/cache/**">{{ s.exclude_patterns|join('\n') if s else '' }}</textarea>
+        <textarea name="exclude_patterns" rows="3" class="mono" placeholder="*.tmp&#10;/var/www/cache/**">{{ raw.get('exclude_patterns', [])|join('\n') }}</textarea>
       </div>
     </section>
 
@@ -68,12 +88,12 @@
       <div class="grid2">
         <div class="field" style="margin-bottom:0">
           <label>Snapshots to keep</label>
-          <input name="retention" type="number" min="1" value="{{ s.retention if s else 7 }}">
+          <input name="retention" type="number" min="1" value="{{ raw.get('retention', '') }}" placeholder="inherit ({{ inherited.retention }})">
           <p class="hint">Oldest is recycled (renamed, not deleted) once this many exist.</p>
         </div>
         <div class="field" style="margin-bottom:0">
           <label>Schedule — cron, UTC</label>
-          <input name="schedule_cron" class="mono" value="{{ s.schedule_cron if s else '0 2 * * *' }}">
+          <input name="schedule_cron" class="mono" value="{{ raw.get('schedule_cron', '') }}" placeholder="inherit ({{ inherited.schedule_cron }})">
           <p class="hint"><span class="mono">0 2 * * *</span> = daily at 02:00</p>
         </div>
       </div>
@@ -83,26 +103,39 @@
       <summary><span class="chev">▶</span> Advanced</summary>
       <div class="body stack">
         <div class="grid2">
+          {% if user.is_admin %}
           <div class="field" style="margin:0"><label>Destination subdir</label><input name="dest_subdir" class="mono" value="{{ s.dest_subdir if s else '' }}" placeholder="(defaults to slug)"></div>
-          <label class="check" style="margin-top:26px"><input type="checkbox" name="one_file_system" {{ 'checked' if s and s.one_file_system }}> Stay on one file system</label>
+          {% else %}
+          <div class="field" style="margin:0"><label>Destination subdir</label><input class="mono" value="{{ s.dest_subdir if s else '(slug)' }}" disabled><p class="hint" style="margin:4px 0 0">System-assigned.</p></div>
+          {% endif %}
+          <div class="field" style="margin:0">
+            <label>Stay on one file system</label>
+            <select name="one_file_system">
+              <option value="" {{ 'selected' if 'one_file_system' not in raw }}>inherit ({{ 'on' if inherited.one_file_system else 'off' }})</option>
+              <option value="on" {{ 'selected' if raw.get('one_file_system') == true }}>on</option>
+              <option value="off" {{ 'selected' if raw.get('one_file_system') == false }}>off</option>
+            </select>
+          </div>
         </div>
         <div class="grid2">
-          <div class="field" style="margin:0"><label>Bandwidth limit — KB/s</label><input name="bandwidth_limit_kbps" type="number" value="{{ s.bandwidth_limit_kbps or '' if s else '' }}" placeholder="unlimited"></div>
-          <div class="field" style="margin:0"><label>Timeout — seconds</label><input name="timeout_seconds" type="number" value="{{ s.timeout_seconds if s else 21600 }}"></div>
+          <div class="field" style="margin:0"><label>Bandwidth limit — KB/s</label><input name="bandwidth_limit_kbps" type="number" value="{{ raw.get('bandwidth_limit_kbps', '') }}" placeholder="inherit"></div>
+          <div class="field" style="margin:0"><label>Timeout — seconds</label><input name="timeout_seconds" type="number" value="{{ raw.get('timeout_seconds', '') }}" placeholder="inherit ({{ inherited.timeout_seconds }})"></div>
+        </div>
+        {% if user.is_admin %}
+        <div class="field" style="margin:0">
+          <label>Extra rsync args — one per line <span class="hint" style="display:inline">· admin-only</span></label>
+          <textarea name="extra_rsync_args" rows="2" class="mono" placeholder="--acls&#10;--xattrs">{{ raw.get('extra_rsync_args', [])|join('\n') }}</textarea>
         </div>
         <div class="field" style="margin:0">
-          <label>Extra rsync args — one per line</label>
-          <textarea name="extra_rsync_args" rows="2" class="mono" placeholder="--acls&#10;--xattrs">{{ s.extra_rsync_args|join('\n') if s else '' }}</textarea>
-        </div>
-        <div class="field" style="margin:0">
-          <label>Extra SSH options</label>
-          <input name="extra_ssh_options" class="mono" value="{{ s.extra_ssh_options or '' if s else '' }}" placeholder="(blank = use the global default)">
-          <p class="hint">Overrides the global default for this host, e.g. <span class="mono">-o ProxyJump=bastion -o ServerAliveInterval=30</span>.</p>
+          <label>Extra SSH options <span class="hint" style="display:inline">· admin-only</span></label>
+          <input name="extra_ssh_options" class="mono" value="{{ raw.get('extra_ssh_options', '') }}" placeholder="inherit ({{ inherited.extra_ssh_options or 'none' }})">
+          <p class="hint">Overrides the global/org default for this host, e.g. <span class="mono">-o ProxyJump=bastion -o ServerAliveInterval=30</span>.</p>
         </div>
         <div class="grid2">
-          <div class="field" style="margin:0"><label>Pre-backup hook</label><textarea name="pre_hook" rows="2" class="mono">{{ s.pre_hook or '' if s else '' }}</textarea></div>
-          <div class="field" style="margin:0"><label>Post-backup hook</label><textarea name="post_hook" rows="2" class="mono">{{ s.post_hook or '' if s else '' }}</textarea></div>
+          <div class="field" style="margin:0"><label>Pre-backup hook</label><textarea name="pre_hook" rows="2" class="mono">{{ raw.get('pre_hook', '') }}</textarea></div>
+          <div class="field" style="margin:0"><label>Post-backup hook</label><textarea name="post_hook" rows="2" class="mono">{{ raw.get('post_hook', '') }}</textarea></div>
         </div>
+        {% endif %}
       </div>
     </details>
   </form>
@@ -114,7 +147,7 @@
     <span class="hint" title="Disable the schedule and save before you can delete.">Disable the schedule to delete this source &amp; its backups</span>
     {% else %}
     <form method="post" action="/sources/{{ s.id }}/delete"
-          onsubmit="return confirm('Delete {{ s.name }} AND all of its stored backups? This cannot be undone.')">
+          data-confirm="Delete {{ s.name }} AND all of its stored backups? This cannot be undone." onsubmit="return confirm(this.dataset.confirm)">
       <button class="btn btn-danger">Delete source &amp; backups</button>
     </form>
     {% endif %}

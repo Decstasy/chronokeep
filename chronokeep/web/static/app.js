@@ -170,6 +170,25 @@ function wireFleetPulse() {
   }, 5000);
 }
 
+// On the source form, show only the groups that belong to the chosen org.
+function wireOrgGroup() {
+  var os = document.querySelector("[data-org-select]");
+  var gs = document.querySelector("[data-group-select]");
+  if (!os || !gs) return;
+  function sync() {
+    var oid = os.value;
+    for (var i = 0; i < gs.options.length; i++) {
+      var opt = gs.options[i];
+      if (!opt.value) continue; // keep the "— none —" option
+      var match = opt.getAttribute("data-org") === oid;
+      opt.hidden = !match;
+      if (!match && opt.selected) { gs.value = ""; }
+    }
+  }
+  os.addEventListener("change", sync);
+  sync();
+}
+
 document.addEventListener("DOMContentLoaded", function () {
   var sel = document.querySelector("[data-auth-select]");
   if (sel) { sel.addEventListener("change", syncAuthField); syncAuthField(); }
@@ -179,6 +198,7 @@ document.addEventListener("DOMContentLoaded", function () {
   wireFleet();
   wireTheme();
   wireFleetPulse();
+  wireOrgGroup();
 });
 // re-wire copy buttons swapped in by htmx
 document.body.addEventListener("htmx:afterSwap", wireCopy);
