@@ -15,6 +15,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -194,9 +195,12 @@ class Source(Base):
     """A backup source: one remote host + what/where/how-long to keep."""
 
     __tablename__ = "sources"
+    # Name is unique within an organization (tenants may reuse host names); slug
+    # and dest_subdir stay globally unique (URL/CLI id and on-disk path).
+    __table_args__ = (UniqueConstraint("organization_id", "name", name="uq_sources_org_name"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    name: Mapped[str] = mapped_column(String(128), unique=True)
+    name: Mapped[str] = mapped_column(String(128))
     slug: Mapped[str] = mapped_column(String(128), unique=True, index=True)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
 
