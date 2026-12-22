@@ -60,11 +60,36 @@ more than one.
 
 ## Quick start (Docker)
 
+Prebuilt multi-arch images (`linux/amd64`, `linux/arm64`) are published to
+[Docker Hub](https://hub.docker.com/r/decstasy/chronokeep) on every release, so
+you don't need to clone the repo or build anything:
+
 ```bash
-git clone https://github.com/decstasy/chronokeep && cd chronokeep
-cp .env.example .env                    # set CHRONOKEEP_SECRET_KEY: openssl rand -hex 32
-# edit docker-compose.yml → point the /backups volume at your storage
-docker compose up -d --build
+docker run -d --name chronokeep \
+  -p 8080:8080 \
+  -e CHRONOKEEP_SECRET_KEY="$(openssl rand -hex 32)" \
+  -e TZ=Europe/Berlin \
+  -v chronokeep-data:/data \
+  -v /srv/backups:/backups \
+  decstasy/chronokeep:latest
+```
+
+Or with Compose — save this as `docker-compose.yml` and run `docker compose up -d`:
+
+```yaml
+services:
+  chronokeep:
+    image: decstasy/chronokeep:latest   # pin e.g. :0.3 for reproducible deploys
+    ports: ["8080:8080"]
+    environment:
+      CHRONOKEEP_SECRET_KEY: "paste output of: openssl rand -hex 32"
+      TZ: Europe/Berlin
+    volumes:
+      - chronokeep-data:/data
+      - /srv/backups:/backups           # your backup storage (see note below)
+    restart: unless-stopped
+volumes:
+  chronokeep-data:
 ```
 
 Open <http://localhost:8080>. On first run you're taken to **Setup**:
@@ -97,6 +122,17 @@ domain is reachable**, or the first visitor becomes admin.
 pip install .            # needs rsync + openssh-client on the host
 export CHRONOKEEP_DATA_DIR=./data CHRONOKEEP_STORAGE_DIR=./backups
 chronokeep serve         # web admin + scheduler on :8080
+```
+
+### Build the image yourself
+
+Only needed if you're modifying Chronokeep — the published image above covers
+normal use. The repo ships a `docker-compose.yml` that builds from source:
+
+```bash
+git clone https://github.com/Decstasy/chronokeep && cd chronokeep
+cp .env.example .env     # set CHRONOKEEP_SECRET_KEY: openssl rand -hex 32
+docker compose up -d --build
 ```
 
 ### Upgrading
