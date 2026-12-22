@@ -1,6 +1,6 @@
 [project]
 name = "chronokeep"
-version = "0.2.1"
+version = "0.3.0"
 description = "Hard-link incremental backups of Linux servers over SSH/rsync, with a web admin, scheduling, retention, and restore."
 readme = "README.md"
 requires-python = ">=3.11"
