@@ -48,7 +48,7 @@ more than one.
   or touch another's hosts, and code-execution settings (hooks, `rsh`, proxy
   commands) stay global-admin-only. A group's page lists the hosts assigned to
   it and can detach them; the fleet can be filtered down to any org or group.
-- 🔐 **Pluggable auth** — local Argon2 users and LDAP.
+- 🔐 **Local auth** — users with Argon2id-hashed passwords and signed-cookie sessions.
 - 🔑 **Per-host SSH keys, encrypted at rest** — each source gets its own
   generated ed25519 keypair; private keys and passwords are stored
   Fernet-encrypted, and the source page shows the exact `authorized_keys` line
@@ -256,8 +256,6 @@ uv run chronokeep reset-password Decstasy --activate   # also re-enable a disabl
 docker compose exec chronokeep chronokeep reset-password Decstasy
 ```
 
-LDAP users are rejected — their password lives in the directory.
-
 ---
 
 ## Restore
@@ -273,9 +271,6 @@ optional `--delete` makes the restore an exact mirror.
 
 - **Local users** — Argon2id-hashed passwords. The bootstrap admin is always
   local.
-- **LDAP** — set `CHRONOKEEP_AUTH_BACKENDS=local,ldap` and the `LDAP_*` vars.
-  Users are provisioned on first login; membership of `LDAP_ADMIN_GROUP` grants
-  admin.
 - **Per-host SSH keys** — choosing key auth generates a dedicated ed25519
   keypair for that source. The public key is shown on the source page (install
   it on the remote); the private key is stored **encrypted** and only
@@ -285,8 +280,6 @@ optional `--delete` makes the restore an exact mirror.
 - **Encryption at rest** — secrets are Fernet-encrypted with a key derived from
   `CHRONOKEEP_ENCRYPTION_KEY` (falls back to `CHRONOKEEP_SECRET_KEY`). Set a
   stable value and keep it safe — changing it makes stored secrets unrecoverable.
-- **HashiCorp Vault** — the LDAP bind password may be a `vault://…` reference;
-  broader Vault-backed source secrets are planned.
 
 See `.env.example` for every setting.
 
@@ -330,7 +323,7 @@ htmx + hand-written CSS ("Night Watch" console), self-hosted fonts — offline, 
 - **`engine/restore.py`** — sandboxed snapshot browsing + restore.
 - **`engine/ssh.py`** — ed25519 keygen, known_hosts pinning, transport command.
 - **`scheduler.py`** — one cron job per enabled source.
-- **`auth/`, `secrets/`** — local/LDAP auth and Vault-backed secret resolution.
+- **`auth/`** — local Argon2 authentication.
 
 SQLite is the default; the data layer is plain SQLAlchemy 2.0, so swapping in
 Postgres is a URL change. A deeper tour for contributors is in
@@ -356,9 +349,9 @@ layout, and how to make common changes.
 
 **Organizations, nested groups and scoped roles** are live — manage them from
 **Organizations** and **Users** in the top bar (see the Features list above).
-Still on the list: broader Vault-backed source secrets, and a per-field
-inherit/override toggle for the two settings the host form can't yet express as
-a clean tri-state (`include_paths` and the privileged `extra_*` keys).
+Still on the list: a per-field inherit/override toggle for the two settings the
+host form can't yet express as a clean tri-state (`include_paths` and the
+privileged `extra_*` keys).
 
 ---
 

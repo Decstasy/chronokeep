@@ -72,6 +72,12 @@ stays unit-testable without a filesystem.
   (Argon2) then LDAP, provisioning LDAP users on first login.
 - Secrets (`vault://…` refs) are resolved lazily by `secrets/resolver.py`.
 
+> **Status — LDAP & Vault are experimental.** Both backends exist in the tree
+> (`auth/ldap`, `secrets/`) but are **untested**, which is why they're kept out
+> of the user-facing README. If you rely on either, help is very welcome: tests,
+> fixes, and real-world validation are exactly what they need before they can be
+> documented as supported.
+
 ---
 
 ## Repository layout
