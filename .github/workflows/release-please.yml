@@ -11,6 +11,11 @@ permissions:
 jobs:
   release-please:
     runs-on: ubuntu-latest
+    # Expose whether a release was actually cut (vs. routine release-PR
+    # maintenance), so the docker job below only runs on a real release.
+    outputs:
+      released: ${{ steps.release.outputs.releases_created }}
+      tag: ${{ steps.release.outputs.tag_name }}
     steps:
       # Reads release-please-config.json + .release-please-manifest.json.
       # On pushes to main it maintains a release PR (version bump + CHANGELOG);
@@ -43,3 +48,62 @@ jobs:
             git commit -m "chore: sync uv.lock to release version"
             git push
           fi
+
+  # On an actual release, build the single deployment image and publish it to
+  # Docker Hub. This lives here rather than in a separate `on: release` workflow
+  # because a release tagged with GITHUB_TOKEN can't trigger another workflow
+  # (same reason as the uv.lock sync above). Only this job touches registry
+  # credentials; if DOCKERHUB_TOKEN is missing the job fails but the release
+  # itself (tag + GitHub Release) still stands.
+  docker:
+    needs: release-please
+    if: ${{ needs.release-please.outputs.released == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Build from the exact commit release-please tagged, not just whatever
+          # main points at — unambiguous regardless of merge strategy.
+          ref: ${{ needs.release-please.outputs.tag }}
+
+      - name: Read the released version
+        id: ver
+        # pyproject.toml on the tagged commit carries the released version —
+        # robust and avoids the release-please output-name nuances.
+        run: |
+          V=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml","rb"))["project"]["version"])')
+          echo "version=$V"    >> "$GITHUB_OUTPUT"
+          echo "minor=${V%.*}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-qemu-action@v4   # register emulation for the arm64 build
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          username: decstasy   # already public in the image name below
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Derive image tags and OCI labels
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: decstasy/chronokeep
+          # Version first so metadata-action's org.opencontainers.image.version
+          # label is the real version, not "latest".
+          tags: |
+            type=raw,value=${{ steps.ver.outputs.version }}
+            type=raw,value=${{ steps.ver.outputs.minor }}
+            type=raw,value=latest
+
+      - name: Build and push (amd64 + arm64)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
