@@ -21,8 +21,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Test the range the package claims to support (requires-python >=3.11).
-        python-version: ["3.11", "3.12"]
+        # Test the whole range the package claims to support (requires-python
+        # >=3.11). uv provides each interpreter via python-build-standalone, so
+        # brand-new releases run here without waiting on actions/setup-python's
+        # manifest.
+        python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
     steps:
       - uses: actions/checkout@v7
 
