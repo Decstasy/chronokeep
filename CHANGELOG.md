@@ -5,6 +5,24 @@ file is maintained automatically by
 [release-please](https://github.com/googleapis/release-please) from
 [Conventional Commit](https://www.conventionalcommits.org/) messages.
 
+## [0.3.0](https://github.com/Decstasy/chronokeep/compare/chronokeep-v0.2.1...chronokeep-v0.3.0) (2026-12-22)
+
+
+### Features
+
+* support Python 3.13–3.15 and ship the image on 3.14 ([1f4c583](https://github.com/Decstasy/chronokeep/commit/1f4c58342d8e26d650d151f4047141433e5f57ac))
+
+
+### Bug Fixes
+
+* let a host pin a setting equal to the global default over a non-default parent ([2de2df4](https://github.com/Decstasy/chronokeep/commit/2de2df4763d4e553538139c7ecadda95f97e5a08))
+
+
+### Documentation
+
+* document pulling the published image instead of building ([078cc3e](https://github.com/Decstasy/chronokeep/commit/078cc3ed9d7d922b9515e0770e247c430a232ca0))
+* mark LDAP/Vault as experimental, drop from user-facing README ([#10](https://github.com/Decstasy/chronokeep/issues/10)) ([a9b45ac](https://github.com/Decstasy/chronokeep/commit/a9b45ac4865a575cbd711050f3fe1f5089330bc6))
+
 ## [0.2.1](https://github.com/Decstasy/chronokeep/compare/chronokeep-v0.2.0...chronokeep-v0.2.1) (2026-12-21)
 
 
