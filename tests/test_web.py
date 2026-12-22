@@ -305,7 +305,7 @@ def test_blank_ssh_options_in_form_inherits_the_global_value(client):
     appsettings.set_value("ssh_options", "-o ProxyJump=bastion")
     base = {
         "name": "Edge", "enabled": "on", "ssh_host": "edge.test",
-        "ssh_port": "22", "ssh_user": "backup", "auth_method": "key",
+        "ssh_port": "", "ssh_user": "backup", "auth_method": "key",
         "include_paths": "/etc", "retention": "7",
         # schedule_cron omitted: an absent field must inherit, not freeze a default
         "extra_ssh_options": "",  # blank -> should inherit, not override with None
@@ -317,9 +317,58 @@ def test_blank_ssh_options_in_form_inherits_the_global_value(client):
         src = db.get(Source, sid)
         assert "extra_ssh_options" not in src.settings_json  # no override pinned
         assert src.extra_ssh_options == "-o ProxyJump=bastion"  # inherited global
-        # defaults shouldn't be frozen as overrides either
+        # a blank field inherits — no override frozen
         assert "ssh_port" not in src.settings_json
         assert "schedule_cron" not in src.settings_json
+
+
+def test_host_can_pin_default_port_over_nondefault_org(client, db_session):
+    """Regression: an org overrides ssh_port to a non-default (2222). A host that
+    sets port 22 (the global default) must *pin* 22, not fall through to the org's
+    2222. Previously an entered value equal to the default was dropped."""
+    import re
+
+    from chronokeep.db import SessionLocal
+    from chronokeep.models import Organization, Source
+    from chronokeep.settings_resolve import resolve_source
+
+    client.post(
+        "/setup",
+        data={"username": "admin", "password": "sup3rsecret!", "password2": "sup3rsecret!"},
+        follow_redirects=False,
+    )
+    org = db_session.query(Organization).first()
+    org.settings_json = {**(org.settings_json or {}), "ssh_port": 2222}
+    db_session.commit()
+    oid = org.id
+
+    common = {
+        "ssh_user": "backup", "auth_method": "key", "include_paths": "/etc",
+        "retention": "7", "organization_id": str(oid),
+    }
+    # host pins the default 22 over the org's 2222
+    r = client.post(
+        "/sources",
+        data={**common, "name": "pinned", "ssh_host": "a.test", "ssh_port": "22"},
+        follow_redirects=False,
+    )
+    pinned_id = int(re.search(r"/sources/(\d+)", r.headers["location"]).group(1))
+    # host leaves port blank -> inherits the org's 2222
+    r = client.post(
+        "/sources",
+        data={**common, "name": "inheriting", "ssh_host": "b.test", "ssh_port": ""},
+        follow_redirects=False,
+    )
+    inherit_id = int(re.search(r"/sources/(\d+)", r.headers["location"]).group(1))
+
+    with SessionLocal() as db:
+        pinned = db.get(Source, pinned_id)
+        assert pinned.settings_json.get("ssh_port") == 22  # explicit override stored
+        assert resolve_source(pinned)["ssh_port"] == 22  # effective = 22, not 2222
+
+        inheriting = db.get(Source, inherit_id)
+        assert "ssh_port" not in (inheriting.settings_json or {})  # nothing pinned
+        assert resolve_source(inheriting)["ssh_port"] == 2222  # inherits the org value
 
 
 def test_progress_and_pulse_endpoints(client):
