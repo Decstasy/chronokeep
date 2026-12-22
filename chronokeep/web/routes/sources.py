@@ -96,6 +96,22 @@ def _set_inherited(source: Source, key: str, value) -> None:
         source.set_override(key, value)
 
 
+def _override_or_inherit(source: Source, key: str, raw, coerce) -> None:
+    """Honour the form's "leave blank to inherit" contract for a scalar field.
+
+    A blank field clears the host override (inherit from group/org/global); any
+    value is stored as an explicit host override **even when it equals the global
+    default**. This is what lets a host pin e.g. port 22 over an org that sets
+    2222 — ``_set_inherited`` can't, because it drops anything equal to the
+    default, so a value matching the default always fell through to inheritance.
+    """
+    s = raw.strip() if isinstance(raw, str) else raw
+    if s in (None, ""):
+        source.clear_override(key)
+    else:
+        source.set_override(key, coerce(s))
+
+
 def _check_group(db: Session, group_id: int | None, org_id: int) -> None:
     """A host's group must live in the host's own org."""
     if group_id is None:
@@ -122,8 +138,8 @@ def _apply_form(source: Source, form: dict, *, is_global_admin: bool) -> None:
     source.auth_method = AuthMethod(form.get("auth_method") or "key")
     _apply_auth(source, source.auth_method, form)
     bw = int(form["bandwidth_limit_kbps"]) if form.get("bandwidth_limit_kbps") else None
-    _set_inherited(source, "ssh_port", int(form.get("ssh_port") or 22))
-    _set_inherited(source, "ssh_user", ssh.validate_ssh_user(form.get("ssh_user") or "root"))
+    _override_or_inherit(source, "ssh_port", form.get("ssh_port"), int)
+    _override_or_inherit(source, "ssh_user", form.get("ssh_user"), ssh.validate_ssh_user)
     _set_inherited(source, "include_paths", _lines(form.get("include_paths", "")))
     _set_inherited(source, "exclude_patterns", _lines(form.get("exclude_patterns", "")))
     # one_file_system is a genuine tri-state (inherit / on / off): an explicit
@@ -136,7 +152,7 @@ def _apply_form(source: Source, form: dict, *, is_global_admin: bool) -> None:
         source.set_override("one_file_system", False)
     else:
         source.clear_override("one_file_system")
-    _set_inherited(source, "retention", max(1, int(form.get("retention") or 7)))
+    _override_or_inherit(source, "retention", form.get("retention"), lambda v: max(1, int(v)))
     # schedule_cron is a tri-state like one_file_system: an empty/absent field means
     # "inherit" (the builder disables the input when its Inherit box is ticked), while
     # an explicit value must pin even when it equals the default — otherwise a host in
@@ -151,7 +167,7 @@ def _apply_form(source: Source, form: dict, *, is_global_admin: bool) -> None:
     else:
         source.set_override("schedule_cron", cron)
     _set_inherited(source, "bandwidth_limit_kbps", bw)
-    _set_inherited(source, "timeout_seconds", int(form.get("timeout_seconds") or 21600))
+    _override_or_inherit(source, "timeout_seconds", form.get("timeout_seconds"), int)
     # Privileged (code-exec / transport) keys: only a global admin may change them.
     # For everyone else the fields aren't rendered, so a blank submit must NOT wipe
     # whatever a global admin set — leave the existing overrides untouched.
