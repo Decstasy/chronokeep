@@ -1,5 +1,5 @@
 # Chronokeep — single-image deployment.
-FROM python:3.14-slim
+FROM python:3.15-slim
 
 # rsync + openssh-client are the engine's workhorses; sshpass only for the
 # legacy password auth method.
